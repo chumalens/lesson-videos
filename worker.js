@@ -152,6 +152,15 @@ async function b2Delete(env, key) {
   const r = await b2Request(env, 'DELETE', key);
   if (!r.ok && r.status !== 404) throw new Error('B2 DELETE failed: ' + r.status);
 }
+function contentTypeFor(name) {
+  const ext = String(name || '').split('.').pop().toLowerCase();
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'heic') return 'image/heic';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'gif') return 'image/gif';
+  return 'application/octet-stream';
+}
 // Presigned GET URL (query-signed, UNSIGNED-PAYLOAD), valid for expiresSec.
 async function b2PresignedGet(env, key, expiresSec = 3600, downloadName) {
   const { host, path } = b2ObjectUrl(env, key);
@@ -164,6 +173,7 @@ async function b2PresignedGet(env, key, expiresSec = 3600, downloadName) {
     'X-Amz-SignedHeaders': 'host'
   };
   if (downloadName) params['response-content-disposition'] = `attachment; filename="${downloadName.replace(/["\r\n]/g, '')}"`;
+  params['response-content-type'] = contentTypeFor(downloadName);
   const canonicalQuery = Object.keys(params).sort().map(k => `${s3Encode(k)}=${s3Encode(params[k])}`).join('&');
   const canonicalRequest = ['GET', path, canonicalQuery, `host:${host}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
   const stringToSign = ['AWS4-HMAC-SHA256', amz, b2Scope(env, date), await sha256hex(canonicalRequest)].join('\n');
@@ -276,6 +286,26 @@ function lockScreen(d){
   pw.focus();
 }
 function fmtDate(ms){const d=new Date(ms);return d.getFullYear()+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getDate()).padStart(2,'0')}
+function crcTable(){const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0}return t}
+const CRCT=crcTable();
+function crc32(buf){let c=~0;for(let i=0;i<buf.length;i++)c=CRCT[(c^buf[i])&255]^(c>>>8);return (~c)>>>0}
+function u16(n){return new Uint8Array([n&255,(n>>8)&255])}
+function u32(n){return new Uint8Array([n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255])}
+function ucat(arrs){let len=0;arrs.forEach(a=>len+=a.length);const out=new Uint8Array(len);let o=0;arrs.forEach(a=>{out.set(a,o);o+=a.length});return out}
+async function zipStore(files){
+  const enc=new TextEncoder(); const chunks=[]; const central=[]; let offset=0;
+  for(const f of files){
+    const buf=new Uint8Array(await f.arrayBuffer());
+    const name=enc.encode(f.name); const crc=crc32(buf);
+    const local=ucat([u32(0x04034b50),u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(buf.length),u32(buf.length),u16(name.length),u16(0),name]);
+    chunks.push(local); chunks.push(buf);
+    central.push(ucat([u32(0x02014b50),u16(20),u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(buf.length),u32(buf.length),u16(name.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),name]));
+    offset+=local.length+buf.length;
+  }
+  let csize=0; central.forEach(c=>csize+=c.length);
+  const end=ucat([u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(csize),u32(offset),u16(0)]);
+  return new Blob(chunks.concat(central).concat([end]),{type:'application/zip'});
+}
 function showGallery(d){
   const cover=d.cover?('/media/'+slug+'/'+d.cover+'/orig'):(d.files[0]?('/media/'+slug+'/'+d.files[0].id+'/orig'):'');
   let h='';
@@ -309,9 +339,35 @@ function showGallery(d){
   document.addEventListener('keydown',e=>{if(!lb.classList.contains('open'))return;if(e.key==='ArrowRight')goLb(idx+1);if(e.key==='ArrowLeft')goLb(idx-1);if(e.key==='Escape')lb.classList.remove('open')});
   window.addEventListener('resize',()=>{if(lb.classList.contains('open'))place(false)});
   document.getElementById('dlall').onclick=async e=>{
-    const btn=e.target; btn.textContent='DOWNLOADING…'; btn.disabled=true;
-    for(const f of d.files){const a=document.createElement('a');a.href='/media/'+slug+'/'+f.id+'/orig?dl=1';a.download=f.name;document.body.appendChild(a);a.click();a.remove();await new Promise(r=>setTimeout(r,900))}
-    btn.textContent='DOWNLOAD ALL'; btn.disabled=false;
+    const btn=e.target; if(btn.disabled)return; btn.disabled=true;
+    const total=d.files.length; const files=[]; let failed=0;
+    for(let i=0;i<total;i++){
+      btn.textContent='PREPARING '+(i+1)+'/'+total+'…';
+      try{
+        const r=await fetch('/media/'+slug+'/'+d.files[i].id+'/raw');
+        if(!r.ok)throw new Error('fetch failed');
+        const b=await r.blob();
+        files.push(new File([b],d.files[i].name,{type:b.type||'image/jpeg'}));
+      }catch(err){failed++}
+    }
+    let shared=false;
+    if(files.length&&navigator.canShare&&navigator.canShare({files:files})){
+      btn.textContent='OPENING SHARE…';
+      try{await navigator.share({files:files});shared=true}catch(err){shared=false}
+    }
+    if(files.length&&!shared){
+      btn.textContent='MAKING ZIP…';
+      try{
+        const zb=await zipStore(files);
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(zb);
+        a.download=String(d.title||'gallery').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')+'.zip';
+        document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+      }catch(err){}
+    }
+    btn.textContent=files.length?(failed?('SOME FILES FAILED ('+failed+')'):'DOWNLOAD ALL'):'DOWNLOAD FAILED';
+    setTimeout(()=>{btn.textContent='DOWNLOAD ALL';btn.disabled=false},2400);
   };
 }
 load();
@@ -412,7 +468,14 @@ async function serveMedia(env, req, slug, fileId, kind) {
   if (!sess) return new Response('Unauthorized', { status: 401 });
   if (isExpired(g) && sess.scope !== 'admin') return new Response('Expired', { status: 410 });
   const file = (g.files || []).find(f => f.id === fileId);
-  if (kind === 'orig' && !file) return new Response('Not found', { status: 404 });
+  if (kind !== 'thumb' && !file) return new Response('Not found', { status: 404 });
+  if (kind === 'raw') {
+    const obj = await b2Get(env, `photos/${slug}/${fileId}`);
+    if (!obj) return new Response('Not found', { status: 404 });
+    const h = { 'Content-Type': contentTypeFor(file.name), 'Cache-Control': 'private, no-store' };
+    if (obj.size) h['Content-Length'] = String(obj.size);
+    return new Response(obj.body, { headers: h });
+  }
   const key = kind === 'thumb' ? `thumbs/${slug}/${fileId}` : `photos/${slug}/${fileId}`;
   const dl = new URL(req.url).searchParams.get('dl') === '1' && kind === 'orig';
   const target = await b2PresignedGet(env, key, 3600, dl && file ? file.name : undefined);
@@ -467,7 +530,7 @@ export default {
         const sess = await makeSession(env, 'g:' + m[1], 30 * 86400000);
         return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(sess, 30 * 86400) });
       }
-      if ((m = /^\/media\/([a-z0-9-]+)\/([a-z0-9]+)\/(orig|thumb)$/.exec(p))) {
+      if ((m = /^\/media\/([a-z0-9-]+)\/([a-z0-9]+)\/(orig|thumb|raw)$/.exec(p))) {
         return serveMedia(env, req, m[1], m[2], m[3]);
       }
 
