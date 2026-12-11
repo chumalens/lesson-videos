@@ -217,6 +217,10 @@ footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12p
 .lb img{max-width:94vw;max-height:82vh;border-radius:8px}
 .lb .row{margin-top:16px;display:flex;gap:10px}
 .lb button{padding:10px 22px;border-radius:999px;border:1px solid #fff;background:transparent;color:#fff;cursor:pointer;font-size:13px;letter-spacing:.1em}
+.lb .lbnav{position:absolute;top:50%;transform:translateY(-50%);border:none;padding:18px 16px;font-size:38px;line-height:1;opacity:.5;text-shadow:0 1px 10px rgba(0,0,0,.7);z-index:3;background:none}
+.lb .lbnav.prev{left:2px}
+.lb .lbnav.next{right:2px}
+.lb .lbnav.off{opacity:.12;pointer-events:none}
 .note{font-size:12px;color:var(--sub);margin-top:10px}
 `;
 function pageShell(body) {
@@ -277,15 +281,24 @@ function showGallery(d){
   h+='<section class="grid">';
   for(const f of d.files){h+=\`<figure class="reveal" data-id="\${f.id}"><img loading="lazy" src="/media/\${slug}/\${f.id}/thumb" alt="\${esc(f.name)}"></figure>\`}
   h+='</section>';
-  h+=\`<div class="lb" id="lb"><img id="lbimg"><div class="row"><button id="lbdl">DOWNLOAD ORIGINAL</button><button id="lbclose">CLOSE</button></div></div>\`;
+  h+=\`<div class="lb" id="lb"><button class="lbnav prev" id="lbprev">‹</button><img id="lbimg"><button class="lbnav next" id="lbnext">›</button><div class="row"><button id="lbdl">DOWNLOAD ORIGINAL</button><button id="lbclose">CLOSE</button></div></div>\`;
   app.innerHTML=h;
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
-  const lb=document.getElementById('lb'), lbimg=document.getElementById('lbimg'); let cur=null;
-  document.querySelectorAll('.grid figure').forEach(fig=>{fig.onclick=()=>{cur=fig.dataset.id;lbimg.src='/media/'+slug+'/'+cur+'/orig';lb.classList.add('open')}});
+  const lb=document.getElementById('lb'), lbimg=document.getElementById('lbimg');
+  const ids=d.files.map(f=>f.id); let idx=0, cur=null;
+  const prevB=document.getElementById('lbprev'), nextB=document.getElementById('lbnext');
+  function showLb(i){idx=Math.max(0,Math.min(ids.length-1,i));cur=ids[idx];lbimg.src='/media/'+slug+'/'+cur+'/orig';prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);[idx-1,idx+1].forEach(j=>{if(ids[j]){const im=new Image();im.src='/media/'+slug+'/'+ids[j]+'/orig'}})}
+  document.querySelectorAll('.grid figure').forEach(fig=>{fig.onclick=()=>{showLb(ids.indexOf(fig.dataset.id));lb.classList.add('open')}});
+  prevB.onclick=e=>{e.stopPropagation();showLb(idx-1)};
+  nextB.onclick=e=>{e.stopPropagation();showLb(idx+1)};
   document.getElementById('lbclose').onclick=()=>lb.classList.remove('open');
   lb.onclick=e=>{if(e.target===lb)lb.classList.remove('open')};
   document.getElementById('lbdl').onclick=()=>{if(cur)location.href='/media/'+slug+'/'+cur+'/orig?dl=1'};
+  let tx=null;
+  lb.addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});
+  lb.addEventListener('touchend',e=>{if(tx===null)return;const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>40)showLb(idx+(dx<0?1:-1));tx=null},{passive:true});
+  document.addEventListener('keydown',e=>{if(!lb.classList.contains('open'))return;if(e.key==='ArrowRight')showLb(idx+1);if(e.key==='ArrowLeft')showLb(idx-1);if(e.key==='Escape')lb.classList.remove('open')});
   document.getElementById('dlall').onclick=async e=>{
     const btn=e.target; btn.textContent='DOWNLOADING…'; btn.disabled=true;
     for(const f of d.files){const a=document.createElement('a');a.href='/media/'+slug+'/'+f.id+'/orig?dl=1';a.download=f.name;document.body.appendChild(a);a.click();a.remove();await new Promise(r=>setTimeout(r,900))}
