@@ -336,10 +336,13 @@ async function listScreen(){
 }
 async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;await api('/api/admin/galleries/'+slug,{method:'DELETE'});listScreen()}
 async function delF(slug,id){if(!confirm('Delete this photo?'))return;await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});manage(slug)}
+async function saveTitle(slug){const t=document.getElementById('et').value.trim();if(!t)return;await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});manage(slug)}
+async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
 async function extendG(slug){await api('/api/admin/galleries/'+slug+'/extend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:30})});listScreen()}
 async function manage(slug){
   const r=await api('/api/admin/galleries/'+slug); const g=await r.json();
   let h=\`<div class="rowb" style="margin-top:22px"><button onclick="listScreen()">← ALL GALLERIES</button></div><h1 class="title" style="margin:14px 0 4px">\${esc(g.title)}</h1><p class="sub" style="text-align:left">Share link: \${location.origin}/g/\${g.slug} · Password: set by you · until \${new Date(g.expiresAt).toLocaleDateString()}</p>\`;
+  h+=\`<div class=\"card\" style="margin-top:16px"><h3>Edit</h3><input class=\"t\" id="et" type="text" value="\${esc(g.title)}"><div class=\"rowb\"><button onclick="saveTitle('\${slug}')">SAVE TITLE</button></div><input class=\"t\" id="ep" type="text" placeholder="New password (min 4 characters)"><div class=\"rowb\"><button onclick="savePw('\${slug}')">CHANGE PASSWORD</button></div><p id="emsg"></p></div>\`;
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
   h+='<div class="grid">';
   for(const f of g.files)h+=\`<figure><img src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button></figure>\`;
@@ -489,6 +492,14 @@ export default {
           g.expiresAt = Math.max(g.expiresAt, Date.now()) + (body.days || 30) * 86400000;
           await putGallery(env, g);
           return json({ ok: true, expiresAt: g.expiresAt });
+        }
+        if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)$/.exec(p)) && req.method === 'PATCH') {
+          const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
+          const body = await req.json().catch(() => ({}));
+          if (body.title) g.title = String(body.title).slice(0, 120);
+          if (body.password && String(body.password).length >= 4) { g.salt = randHex(8); g.passwordHash = await sha256hex(g.salt + ':' + body.password); }
+          await putGallery(env, g);
+          return json({ ok: true });
         }
         if ((m = /^\/api\/admin\/g\/([a-z0-9-]+)\/files\/([a-z0-9]+)(\/thumb)?$/.exec(p)) && req.method === 'PUT') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
