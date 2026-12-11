@@ -172,7 +172,7 @@ async function b2PresignedGet(env, key, expiresSec = 3600, downloadName) {
     'X-Amz-Expires': String(expiresSec),
     'X-Amz-SignedHeaders': 'host'
   };
-  if (downloadName) params['response-content-disposition'] = `attachment; filename="${downloadName.replace(/["\r\n]/g, '')}"`;
+  if (downloadName) { const dn = downloadName.replace(/["\r\n]/g, ''); const ascii = dn.replace(/[^\x20-\x7e]/g, '_'); params['response-content-disposition'] = `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(dn).replace(/'/g, '%27')}`; }
   params['response-content-type'] = contentTypeFor(downloadName);
   const canonicalQuery = Object.keys(params).sort().map(k => `${s3Encode(k)}=${s3Encode(params[k])}`).join('&');
   const canonicalRequest = ['GET', path, canonicalQuery, `host:${host}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
@@ -296,12 +296,13 @@ function u32(n){return new Uint8Array([n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255]
 function ucat(arrs){let len=0;arrs.forEach(a=>len+=a.length);const out=new Uint8Array(len);let o=0;arrs.forEach(a=>{out.set(a,o);o+=a.length});return out}
 async function zipStore(files){
   const enc=new TextEncoder(); const chunks=[]; const central=[]; let offset=0;
+  const _now=new Date(); const dtime=((_now.getHours()<<11)|(_now.getMinutes()<<5)|(_now.getSeconds()>>1))&0xffff; const ddate=(((Math.max(_now.getFullYear(),1980)-1980)<<9)|((_now.getMonth()+1)<<5)|_now.getDate())&0xffff;
   for(const f of files){
     const buf=new Uint8Array(await f.arrayBuffer());
     const name=enc.encode(f.name); const crc=crc32(buf);
-    const local=ucat([u32(0x04034b50),u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(buf.length),u32(buf.length),u16(name.length),u16(0),name]);
+    const local=ucat([u32(0x04034b50),u16(20),u16(0x0800),u16(0),u16(dtime),u16(ddate),u32(crc),u32(buf.length),u32(buf.length),u16(name.length),u16(0),name]);
     chunks.push(local); chunks.push(buf);
-    central.push(ucat([u32(0x02014b50),u16(20),u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(buf.length),u32(buf.length),u16(name.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),name]));
+    central.push(ucat([u32(0x02014b50),u16(20),u16(20),u16(0x0800),u16(0),u16(dtime),u16(ddate),u32(crc),u32(buf.length),u32(buf.length),u16(name.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),name]));
     offset+=local.length+buf.length;
   }
   let csize=0; central.forEach(c=>csize+=c.length);
@@ -336,20 +337,12 @@ function showGallery(d){
   prevB.onclick=e=>{e.stopPropagation();goLb(idx-1)};
   nextB.onclick=e=>{e.stopPropagation();goLb(idx+1)};
   document.getElementById('lbclose').onclick=()=>lb.classList.remove('open');
-  document.getElementById('lbdl').onclick=async e=>{
-    const btn=e.target; if(!cur||btn.disabled)return;
-    const f=d.files[idx]; if(!f)return;
-    if(!(navigator.canShare&&navigator.share)){location.href='/media/'+slug+'/'+cur+'/orig?dl=1';return}
-    btn.disabled=true; const old=btn.textContent; btn.textContent='PREPARING…';
-    try{
-      const r=await fetch('/media/'+slug+'/'+cur+'/raw');
-      if(!r.ok)throw new Error('fetch failed');
-      const b=await r.blob();
-      const file=new File([b],f.name,{type:b.type||'image/jpeg'});
-      if(navigator.canShare({files:[file]})){btn.textContent='OPENING SHARE…';await navigator.share({files:[file]})}
-      else location.href='/media/'+slug+'/'+cur+'/orig?dl=1';
-    }catch(err){ if(err&&err.name!=='AbortError') location.href='/media/'+slug+'/'+cur+'/orig?dl=1'; }
-    btn.textContent=old; btn.disabled=false;
+  document.getElementById('lbdl').onclick=e=>{
+    e.stopPropagation();
+    if(!cur)return;
+    const a=document.createElement('a');
+    a.href='/media/'+slug+'/'+cur+'/orig?dl=1';
+    document.body.appendChild(a);a.click();a.remove();
   };
   let sx=null,dx=0;
   lbview.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;dx=0;track.style.transition='none'},{passive:true});
@@ -380,7 +373,7 @@ function showGallery(d){
         const zb=await zipStore(files);
         const a=document.createElement('a');
         a.href=URL.createObjectURL(zb);
-        a.download=String(d.title||'gallery').replace(/[^\\w\\- ]+/g,'').trim().replace(/\\s+/g,'-')+'.zip';
+        a.download=(String(d.title||'gallery').replace(/[^\\w\\- ]+/g,'').trim().replace(/\\s+/g,'-')||'gallery')+'.zip';
         document.body.appendChild(a);a.click();a.remove();
         setTimeout(()=>URL.revokeObjectURL(a.href),5000);
       }catch(err){}
@@ -443,14 +436,16 @@ async function delF(slug,id){if(!confirm('Delete this photo?'))return;await api(
 async function saveTitle(slug){const t=document.getElementById('et').value.trim();if(!t)return;await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});manage(slug)}
 async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
 async function saveDate(slug){const v=document.getElementById('edate').value;if(!v)return alert('Pick a date');const ms=new Date(v+'T23:59:59').getTime();const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresAt:ms})});if(r.ok){manage(slug)}else alert('Failed')}
+async function renumber(slug){await api('/api/admin/galleries/'+slug+'/renumber',{method:'POST'});manage(slug)}
 async function manage(slug){
   const r=await api('/api/admin/galleries/'+slug); const g=await r.json();
   const _dt=new Date(g.expiresAt); const edv=_dt.getFullYear()+'-'+String(_dt.getMonth()+1).padStart(2,'0')+'-'+String(_dt.getDate()).padStart(2,'0');
   let h=\`<div class="rowb" style="margin-top:22px"><button onclick="listScreen()">← ALL GALLERIES</button></div><h1 class="title" style="margin:14px 0 4px">\${esc(g.title)}</h1><p class="sub" style="text-align:left">Share link: \${location.origin}/g/\${g.slug} · Password: set by you · until \${new Date(g.expiresAt).toLocaleDateString()}</p>\`;
   h+=\`<div class=\"card\" style="margin-top:16px"><h3>Edit</h3><input class=\"t\" id="et" type="text" value="\${esc(g.title)}"><div class=\"rowb\"><button onclick="saveTitle('\${slug}')">SAVE TITLE</button></div><input class=\"t\" id="ep" type="text" placeholder="New password (min 4 characters)"><div class=\"rowb\"><button onclick="savePw('\${slug}')">CHANGE PASSWORD</button></div><label style="display:block;font-size:11px;letter-spacing:.14em;color:#8a8a8a;margin:14px 0 4px">AVAILABLE UNTIL</label><input class="t" id="edate" type="date" value="\${edv}"><div class="rowb"><button onclick="saveDate('\${slug}')">SAVE DATE</button></div><p id="emsg"></p></div>\`;
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
+  h+=\`<div class="rowb" style="margin-top:10px"><button onclick="renumber('\${slug}')">RENAME ALL FILES TO TITLE + NUMBER</button></div>\`;
   h+='<div class="grid">';
-  for(const f of g.files)h+=\`<figure><img src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button></figure>\`;
+  for(const f of g.files)h+=\`<figure><img src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption style="font-size:10px;color:#8a8a8a;word-break:break-all;padding-top:4px">\${esc(f.name||'')}</figcaption></figure>\`;
   h+='</div>'; if(g.files.length)h+='<p class="note">Tip: the first photo is used as the cover.</p>';
   app.innerHTML=h;
   const drop=document.getElementById('drop'), fi=document.getElementById('fi');
@@ -508,6 +503,18 @@ async function serveMedia(env, req, slug, fileId, kind) {
   const target = await b2PresignedGet(env, key, 3600, dl && file ? file.name : undefined);
   return new Response(null, { status: 302, headers: { Location: target, 'Cache-Control': 'private, no-store' } });
 }
+
+// ---------- file naming ----------
+// Client-facing filenames are "<gallery title>_<6-digit number>.<ext>",
+// assigned in upload order. Names derive from the title, so a title change
+// or an explicit renumber keeps them consistent.
+function numberedName(g, originalName, index) {
+  const base = String(g.title || 'gallery').replace(/[\\/:*?"<>|]/g, '').trim() || 'gallery';
+  const m = /\.([A-Za-z0-9]{2,5})$/.exec(originalName || '');
+  const ext = m ? '.' + m[1].toLowerCase() : '.jpg';
+  return base + '_' + String(index + 1).padStart(6, '0') + ext;
+}
+function renumberFiles(g) { (g.files || []).forEach((f, i) => { f.name = numberedName(g, f.name, i); }); }
 
 // ---------- cleanup ----------
 async function cleanup(env) {
@@ -608,11 +615,17 @@ export default {
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)$/.exec(p)) && req.method === 'PATCH') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
           const body = await req.json().catch(() => ({}));
-          if (body.title) g.title = String(body.title).slice(0, 120);
+          if (body.title) { g.title = String(body.title).slice(0, 120); renumberFiles(g); }
           if (body.expiresAt && Number.isFinite(+body.expiresAt)) g.expiresAt = +body.expiresAt;
           if (body.password && String(body.password).length >= 4) { g.salt = randHex(8); g.passwordHash = await sha256hex(g.salt + ':' + body.password); g.passwordPlain = String(body.password); }
           await putGallery(env, g);
           return json({ ok: true });
+        }
+        if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)\/renumber$/.exec(p)) && req.method === 'POST') {
+          const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
+          renumberFiles(g);
+          await putGallery(env, g);
+          return json({ ok: true, files: g.files });
         }
         if ((m = /^\/api\/admin\/g\/([a-z0-9-]+)\/files\/([a-z0-9]+)(\/thumb)?$/.exec(p)) && req.method === 'PUT') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
@@ -622,8 +635,7 @@ export default {
           if (buf.byteLength > 25 * 1024 * 1024) return json({ error: 'file too large (max 25MB)' }, 413);
           await b2Put(env, key, buf, req.headers.get('Content-Type') || 'image/jpeg');
           if (!isThumb) {
-            const name = url.searchParams.get('name') || m[2] + '.jpg';
-            if (!(g.files || []).some(f => f.id === m[2])) { g.files = g.files || []; g.files.push({ id: m[2], name, size: buf.byteLength }); if (!g.cover) g.cover = m[2]; }
+            if (!(g.files || []).some(f => f.id === m[2])) { g.files = g.files || []; const orig = url.searchParams.get('name') || m[2] + '.jpg'; g.files.push({ id: m[2], name: numberedName(g, orig, g.files.length), size: buf.byteLength }); if (!g.cover) g.cover = m[2]; }
             await putGallery(env, g);
           }
           return json({ ok: true, size: buf.byteLength });
