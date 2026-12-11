@@ -1,0 +1,14 @@
+name = "chumalens-gallery"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[[kv_namespaces]]
+binding = "GALLERIES"
+id = "dc16201626a54bdd96a3383268ed542b"
+
+[vars]
+B2_BUCKET = "chumalens"
+B2_ENDPOINT = "s3.us-west-004.backblazeb2.com"
+
+[triggers]
+crons = ["0 3 * * *"]
