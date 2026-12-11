@@ -385,7 +385,7 @@ function showGallery(d){
         const zb=await zipStore(files);
         const a=document.createElement('a');
         a.href=URL.createObjectURL(zb);
-        a.download=String(d.title||'gallery').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')+'.zip';
+        a.download=String(d.title||'gallery').replace(/[^\\w\\- ]+/g,'').trim().replace(/\\s+/g,'-')+'.zip';
         document.body.appendChild(a);a.click();a.remove();
         setTimeout(()=>URL.revokeObjectURL(a.href),5000);
       }catch(err){}
