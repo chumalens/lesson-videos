@@ -212,7 +212,7 @@ button.ghost{background:#fff;color:#111}
 @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .toolbar{display:flex;gap:10px;justify-content:center;padding:8px 0 0;flex-wrap:wrap}
 footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12px;letter-spacing:.18em}
-.lb{position:fixed;inset:0;background:rgba(10,10,10,.94);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:50}
+.lb{position:fixed;inset:0;background:rgba(10,10,10,.94);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:50;padding:12px 0 calc(28px + env(safe-area-inset-bottom))}
 .lb.open{display:flex}
 .lbview{flex:1;min-height:0;width:100%;overflow:hidden}
 .lbtrack{display:flex;height:100%;will-change:transform}
@@ -224,6 +224,7 @@ footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12p
 .lb .lbnav.prev{left:2px}
 .lb .lbnav.next{right:2px}
 .lb .lbnav.off{opacity:.12;pointer-events:none}
+.lb .lbx{position:absolute;top:calc(8px + env(safe-area-inset-top));right:12px;border:none;background:none;color:#fff;font-size:30px;line-height:1;opacity:.55;padding:10px;cursor:pointer;z-index:4}
 .note{font-size:12px;color:var(--sub);margin-top:10px}
 `;
 function pageShell(body) {
@@ -284,7 +285,7 @@ function showGallery(d){
   h+='<section class="grid">';
   for(const f of d.files){h+=\`<figure class="reveal" data-id="\${f.id}"><img loading="lazy" src="/media/\${slug}/\${f.id}/thumb" alt="\${esc(f.name)}"></figure>\`}
   h+='</section>';
-  h+=\`<div class="lb" id="lb"><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row"><button id="lbdl">DOWNLOAD ORIGINAL</button><button id="lbclose">CLOSE</button></div></div>\`;
+  h+=\`<div class="lb" id="lb"><button class="lbx" id="lbclose">×</button><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row"><button id="lbdl">DOWNLOAD ORIGINAL</button></div></div>\`;
   app.innerHTML=h;
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
