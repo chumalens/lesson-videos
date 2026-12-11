@@ -214,7 +214,10 @@ button.ghost{background:#fff;color:#111}
 footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12px;letter-spacing:.18em}
 .lb{position:fixed;inset:0;background:rgba(10,10,10,.94);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:50}
 .lb.open{display:flex}
-.lb img{max-width:94vw;max-height:82vh;border-radius:8px}
+.lbview{flex:1;min-height:0;width:100%;overflow:hidden}
+.lbtrack{display:flex;height:100%;will-change:transform}
+.lbslide{flex:0 0 100%;height:100%;display:flex;align-items:center;justify-content:center}
+.lbslide img{max-width:94vw;max-height:100%;border-radius:8px;display:block}
 .lb .row{margin-top:16px;display:flex;gap:10px}
 .lb button{padding:10px 22px;border-radius:999px;border:1px solid #fff;background:transparent;color:#fff;cursor:pointer;font-size:13px;letter-spacing:.1em}
 .lb .lbnav{position:absolute;top:50%;transform:translateY(-50%);border:none;padding:18px 16px;font-size:38px;line-height:1;opacity:.5;text-shadow:0 1px 10px rgba(0,0,0,.7);z-index:3;background:none}
@@ -281,24 +284,29 @@ function showGallery(d){
   h+='<section class="grid">';
   for(const f of d.files){h+=\`<figure class="reveal" data-id="\${f.id}"><img loading="lazy" src="/media/\${slug}/\${f.id}/thumb" alt="\${esc(f.name)}"></figure>\`}
   h+='</section>';
-  h+=\`<div class="lb" id="lb"><button class="lbnav prev" id="lbprev">‹</button><img id="lbimg"><button class="lbnav next" id="lbnext">›</button><div class="row"><button id="lbdl">DOWNLOAD ORIGINAL</button><button id="lbclose">CLOSE</button></div></div>\`;
+  h+=\`<div class="lb" id="lb"><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row"><button id="lbdl">DOWNLOAD ORIGINAL</button><button id="lbclose">CLOSE</button></div></div>\`;
   app.innerHTML=h;
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
-  const lb=document.getElementById('lb'), lbimg=document.getElementById('lbimg');
+  const lb=document.getElementById('lb'), track=document.getElementById('lbtrack'), lbview=document.getElementById('lbview');
   const ids=d.files.map(f=>f.id); let idx=0, cur=null;
+  const slides=Array.from(track.children);
   const prevB=document.getElementById('lbprev'), nextB=document.getElementById('lbnext');
-  function showLb(i){idx=Math.max(0,Math.min(ids.length-1,i));cur=ids[idx];lbimg.src='/media/'+slug+'/'+cur+'/orig';prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);[idx-1,idx+1].forEach(j=>{if(ids[j]){const im=new Image();im.src='/media/'+slug+'/'+ids[j]+'/orig'}})}
-  document.querySelectorAll('.grid figure').forEach(fig=>{fig.onclick=()=>{showLb(ids.indexOf(fig.dataset.id));lb.classList.add('open')}});
-  prevB.onclick=e=>{e.stopPropagation();showLb(idx-1)};
-  nextB.onclick=e=>{e.stopPropagation();showLb(idx+1)};
+  function W(){return lbview.clientWidth}
+  function ensureOrig(i){if(i<0||i>=ids.length)return;const img=slides[i].querySelector('img');if(!img||img.dataset.orig)return;img.dataset.orig='1';const o=new Image();o.onload=function(){img.src='/media/'+slug+'/'+ids[i]+'/orig'};o.src='/media/'+slug+'/'+ids[i]+'/orig'}
+  function place(anim){track.style.transition=anim?'transform .34s cubic-bezier(.22,.8,.24,1)':'none';track.style.transform='translateX('+(-idx*W())+'px)';cur=ids[idx];prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);ensureOrig(idx);ensureOrig(idx-1);ensureOrig(idx+1)}
+  function goLb(i){idx=Math.max(0,Math.min(ids.length-1,i));place(true)}
+  document.querySelectorAll('.grid figure').forEach(fig=>{fig.onclick=()=>{idx=ids.indexOf(fig.dataset.id);lb.classList.add('open');requestAnimationFrame(()=>place(false))}});
+  prevB.onclick=e=>{e.stopPropagation();goLb(idx-1)};
+  nextB.onclick=e=>{e.stopPropagation();goLb(idx+1)};
   document.getElementById('lbclose').onclick=()=>lb.classList.remove('open');
-  lb.onclick=e=>{if(e.target===lb)lb.classList.remove('open')};
   document.getElementById('lbdl').onclick=()=>{if(cur)location.href='/media/'+slug+'/'+cur+'/orig?dl=1'};
-  let tx=null;
-  lb.addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});
-  lb.addEventListener('touchend',e=>{if(tx===null)return;const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>40)showLb(idx+(dx<0?1:-1));tx=null},{passive:true});
-  document.addEventListener('keydown',e=>{if(!lb.classList.contains('open'))return;if(e.key==='ArrowRight')showLb(idx+1);if(e.key==='ArrowLeft')showLb(idx-1);if(e.key==='Escape')lb.classList.remove('open')});
+  let sx=null,dx=0;
+  lbview.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;dx=0;track.style.transition='none'},{passive:true});
+  lbview.addEventListener('touchmove',e=>{if(sx===null)return;dx=e.touches[0].clientX-sx;track.style.transform='translateX('+(-idx*W()+dx)+'px)'},{passive:true});
+  lbview.addEventListener('touchend',()=>{if(sx===null)return;if(Math.abs(dx)>40)goLb(idx+(dx<0?1:-1));else place(true);sx=null},{passive:true});
+  document.addEventListener('keydown',e=>{if(!lb.classList.contains('open'))return;if(e.key==='ArrowRight')goLb(idx+1);if(e.key==='ArrowLeft')goLb(idx-1);if(e.key==='Escape')lb.classList.remove('open')});
+  window.addEventListener('resize',()=>{if(lb.classList.contains('open'))place(false)});
   document.getElementById('dlall').onclick=async e=>{
     const btn=e.target; btn.textContent='DOWNLOADING…'; btn.disabled=true;
     for(const f of d.files){const a=document.createElement('a');a.href='/media/'+slug+'/'+f.id+'/orig?dl=1';a.download=f.name;document.body.appendChild(a);a.click();a.remove();await new Promise(r=>setTimeout(r,900))}
