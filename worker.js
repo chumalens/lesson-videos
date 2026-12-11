@@ -197,7 +197,8 @@ button.ghost{background:#fff;color:#111}
 .hero .cap h1{font-size:clamp(26px,4.6vw,42px);font-weight:600}
 .hero .cap p{opacity:.85;font-size:13px;letter-spacing:.12em;margin-top:6px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;padding:26px 0 10px}
-.grid figure{border-radius:12px;overflow:hidden;background:#f4f4f4;cursor:pointer}
+.grid figure{border-radius:12px;overflow:hidden;background:#f4f4f4;cursor:pointer;position:relative}
+.pdel{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(17,17,17,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2}.pdel:hover{background:#c0392b}
 .grid img{width:100%;height:100%;aspect-ratio:4/3;object-fit:cover;display:block;transition:transform .5s}
 .grid figure:hover img{transform:scale(1.03)}
 .reveal{opacity:0;transform:translateY(16px)}
@@ -331,13 +332,14 @@ async function listScreen(){
   };
 }
 async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;await api('/api/admin/galleries/'+slug,{method:'DELETE'});listScreen()}
+async function delF(slug,id){if(!confirm('Delete this photo?'))return;await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});manage(slug)}
 async function extendG(slug){await api('/api/admin/galleries/'+slug+'/extend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:30})});listScreen()}
 async function manage(slug){
   const r=await api('/api/admin/galleries/'+slug); const g=await r.json();
   let h=\`<div class="rowb" style="margin-top:22px"><button onclick="listScreen()">← ALL GALLERIES</button></div><h1 class="title" style="margin:14px 0 4px">\${esc(g.title)}</h1><p class="sub" style="text-align:left">Share link: \${location.origin}/g/\${g.slug} · Password: set by you · until \${new Date(g.expiresAt).toLocaleDateString()}</p>\`;
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
   h+='<div class="grid">';
-  for(const f of g.files)h+=\`<figure><img src="/media/\${slug}/\${f.id}/thumb"></figure>\`;
+  for(const f of g.files)h+=\`<figure><img src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button></figure>\`;
   h+='</div>'; if(g.files.length)h+='<p class="note">Tip: the first photo is used as the cover.</p>';
   app.innerHTML=h;
   const drop=document.getElementById('drop'), fi=document.getElementById('fi');
@@ -498,6 +500,15 @@ export default {
             await putGallery(env, g);
           }
           return json({ ok: true, size: buf.byteLength });
+        }
+        if ((m = /^\/api\/admin\/g\/([a-z0-9-]+)\/files\/([a-z0-9]+)$/.exec(p)) && req.method === 'DELETE') {
+          const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
+          g.files = (g.files || []).filter(f => f.id !== m[2]);
+          if (g.cover === m[2]) g.cover = g.files.length ? g.files[0].id : null;
+          await b2Delete(env, `photos/${m[1]}/${m[2]}`);
+          await b2Delete(env, `thumbs/${m[1]}/${m[2]}`);
+          await putGallery(env, g);
+          return json({ ok: true });
         }
         return json({ error: 'not found' }, 404);
       }
