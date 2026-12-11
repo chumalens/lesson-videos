@@ -219,7 +219,7 @@ footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12p
 function pageShell(body) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chumalens — Client Gallery</title><style>${CSS}</style></head><body>
-<header class="site"><div class="brand">Chumalens<small>CLIENT GALLERY</small></div></header>
+<header class="site"><div class="brand">Chumalens<small>GALLERY</small></div></header>
 ${body}
 <footer class="site">CHUMALENS · CANBERRA</footer></body></html>`;
 }
