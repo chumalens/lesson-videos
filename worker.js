@@ -228,13 +228,13 @@ footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12p
 .lbtrack{display:flex;height:100%;will-change:transform}
 .lbslide{flex:0 0 100%;height:100%;display:flex;align-items:center;justify-content:center}
 .lbslide img{max-width:94vw;max-height:100%;border-radius:8px;display:block}
-.lb .row{margin-top:16px;display:flex;gap:10px}
+.lb .row{position:absolute;transform:translateX(-50%);display:flex;gap:10px;z-index:4;transition:top .34s ease,left .34s ease;margin:0}
 .lb button{padding:10px 22px;border-radius:999px;border:1px solid #fff;background:transparent;color:#fff;cursor:pointer;font-size:13px;letter-spacing:.1em}
 .lb .lbnav{position:absolute;top:50%;transform:translateY(-50%);border:none;padding:18px 16px;font-size:38px;line-height:1;opacity:.5;text-shadow:0 1px 10px rgba(0,0,0,.7);z-index:3;background:none}
 .lb .lbnav.prev{left:2px}
 .lb .lbnav.next{right:2px}
 .lb .lbnav.off{opacity:.12;pointer-events:none}
-.lb .lbx{position:absolute;top:calc(8px + env(safe-area-inset-top));right:12px;border:none;background:none;color:#fff;font-size:30px;line-height:1;opacity:.55;padding:10px;cursor:pointer;z-index:4}
+.lb .lbx{position:absolute;top:calc(8px + env(safe-area-inset-top));right:12px;transition:top .34s ease,right .34s ease;border:none;background:none;color:#fff;font-size:30px;line-height:1;opacity:.55;padding:10px;cursor:pointer;z-index:4}
 .note{font-size:12px;color:var(--sub);margin-top:10px}
 `;
 function pageShell(body) {
@@ -315,7 +315,7 @@ function showGallery(d){
   h+='<section class="grid">';
   for(const f of d.files){h+=\`<figure class="reveal" data-id="\${f.id}"><img loading="lazy" src="/media/\${slug}/\${f.id}/thumb" alt="\${esc(f.name)}"></figure>\`}
   h+='</section>';
-  h+=\`<div class="lb" id="lb"><button class="lbx" id="lbclose">×</button><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row"><button id="lbdl">DOWNLOAD ORIGINAL</button></div></div>\`;
+  h+=\`<div class="lb" id="lb"><button class="lbx" id="lbclose">×</button><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row" id="lbrow"><button id="lbdl">DOWNLOAD ORIGINAL</button></div></div>\`;
   app.innerHTML=h;
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
@@ -325,13 +325,37 @@ function showGallery(d){
   const prevB=document.getElementById('lbprev'), nextB=document.getElementById('lbnext');
   function W(){return lbview.clientWidth}
   function ensureOrig(i){if(i<0||i>=ids.length)return;const img=slides[i].querySelector('img');if(!img||img.dataset.orig)return;img.dataset.orig='1';const o=new Image();o.onload=function(){img.src='/media/'+slug+'/'+ids[i]+'/orig'};o.src='/media/'+slug+'/'+ids[i]+'/orig'}
-  function place(anim){track.style.transition=anim?'transform .34s cubic-bezier(.22,.8,.24,1)':'none';track.style.transform='translateX('+(-idx*W())+'px)';cur=ids[idx];prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);ensureOrig(idx);ensureOrig(idx-1);ensureOrig(idx+1)}
+  function place(anim){track.style.transition=anim?'transform .34s cubic-bezier(.22,.8,.24,1)':'none';track.style.transform='translateX('+(-idx*W())+'px)';cur=ids[idx];prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);ensureOrig(idx);ensureOrig(idx-1);ensureOrig(idx+1);if(anim)setTimeout(positionCtrls,350);else positionCtrls()}
   function goLb(i){idx=Math.max(0,Math.min(ids.length-1,i));place(true)}
+  const lbx=document.getElementById('lbclose'), lbrow=document.getElementById('lbrow');
+  function positionCtrls(){
+    const s=slides[idx]; if(!s)return; const img=s.querySelector('img'); if(!img)return;
+    const r=img.getBoundingClientRect(); if(!r.width)return;
+    lbx.style.top=Math.max(6,r.top-46)+'px';
+    lbx.style.right=Math.max(6,window.innerWidth-r.right-2)+'px';
+    lbrow.style.left=(r.left+r.width/2)+'px';
+    lbrow.style.top=Math.min(r.bottom+12,window.innerHeight-72)+'px';
+  }
+  slides.forEach((s,i)=>{const im=s.querySelector('img'); if(im) im.addEventListener('load',()=>{if(i===idx)positionCtrls()})});
   document.querySelectorAll('.grid figure').forEach(fig=>{fig.onclick=()=>{idx=ids.indexOf(fig.dataset.id);lb.classList.add('open');requestAnimationFrame(()=>place(false))}});
   prevB.onclick=e=>{e.stopPropagation();goLb(idx-1)};
   nextB.onclick=e=>{e.stopPropagation();goLb(idx+1)};
   document.getElementById('lbclose').onclick=()=>lb.classList.remove('open');
-  document.getElementById('lbdl').onclick=()=>{if(cur)location.href='/media/'+slug+'/'+cur+'/orig?dl=1'};
+  document.getElementById('lbdl').onclick=async e=>{
+    const btn=e.target; if(!cur||btn.disabled)return;
+    const f=d.files[idx]; if(!f)return;
+    if(!(navigator.canShare&&navigator.share)){location.href='/media/'+slug+'/'+cur+'/orig?dl=1';return}
+    btn.disabled=true; const old=btn.textContent; btn.textContent='PREPARING…';
+    try{
+      const r=await fetch('/media/'+slug+'/'+cur+'/raw');
+      if(!r.ok)throw new Error('fetch failed');
+      const b=await r.blob();
+      const file=new File([b],f.name,{type:b.type||'image/jpeg'});
+      if(navigator.canShare({files:[file]})){btn.textContent='OPENING SHARE…';await navigator.share({files:[file]})}
+      else location.href='/media/'+slug+'/'+cur+'/orig?dl=1';
+    }catch(err){ if(err&&err.name!=='AbortError') location.href='/media/'+slug+'/'+cur+'/orig?dl=1'; }
+    btn.textContent=old; btn.disabled=false;
+  };
   let sx=null,dx=0;
   lbview.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;dx=0;track.style.transition='none'},{passive:true});
   lbview.addEventListener('touchmove',e=>{if(sx===null)return;dx=e.touches[0].clientX-sx;track.style.transform='translateX('+(-idx*W()+dx)+'px)'},{passive:true});
