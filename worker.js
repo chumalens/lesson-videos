@@ -203,7 +203,7 @@ button.ghost{background:#fff;color:#111}
 .err{color:#c0392b;font-size:13px;margin-top:14px;min-height:18px}
 .cd{text-align:center;padding:18px 12px 2px}.cd b{display:block;font-size:16px;letter-spacing:.24em;font-weight:600}.cd span{display:block;color:var(--sub);font-size:12.5px;margin-top:5px;letter-spacing:.04em}.cd.soon b{color:#c0392b}
 .hero{position:relative;margin-top:18px;border-radius:18px;overflow:hidden;background:#f4f4f4}
-.hero img{width:100%;height:min(72vh,640px);object-fit:cover;display:block}
+.hero img{width:100%;height:auto;display:block}
 .hero .cap{position:absolute;inset:auto 0 0 0;padding:56px 28px 26px;background:linear-gradient(transparent,rgba(0,0,0,.52));color:#fff;text-align:left}
 .hero .cap h1{font-size:clamp(26px,4.6vw,42px);font-weight:600}
 .hero .cap p{opacity:.85;font-size:13px;letter-spacing:.12em;margin-top:6px}
