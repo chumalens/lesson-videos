@@ -12,3 +12,5 @@ B2_ENDPOINT = "s3.us-west-004.backblazeb2.com"
 
 [triggers]
 crons = ["0 3 * * *"]
+
+# Trigger first Cloudflare build
