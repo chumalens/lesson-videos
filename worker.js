@@ -402,6 +402,7 @@ load();
 function adminPage() {
   return pageShell(`<main class="wrap" id="app"><div class="center"><p class="sub">Loading…</p></div></main>
 <style>.card{border:1px solid var(--line);border-radius:14px;padding:18px;margin:12px 0;text-align:left}
+.cpy{border-bottom:1px dashed #bbb;cursor:pointer;word-break:break-all}
 .card h3{font-size:17px}.card p{color:var(--sub);font-size:13px;margin-top:5px}
 .rowb{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.rowb button{padding:8px 16px;border-radius:999px;border:1px solid #111;background:#fff;cursor:pointer;font-size:12px}
 .rowb button.dark{background:#111;color:#fff}
@@ -425,9 +426,10 @@ async function listScreen(){
   let h='<h1 class="title" style="margin:26px 0 4px">Galleries</h1>';
   h+=\`<div class="card"><h3>New gallery</h3><input class="t" id="nt" type="text" placeholder="Title (e.g. The Tanaka Family)"><input class="t" id="np" type="text" placeholder="Password (blank = auto-generate)"><input class="t" id="nd" type="text" placeholder="Days available (default 30)"><div class="rowb"><button class="dark" id="create">CREATE</button></div><p id="cmsg"></p></div>\`;
   for(const g of d.galleries){
-    h+=\`<div class="card"><h3>\${esc(g.title)}</h3><p>Code: <b>\${g.slug}</b> · \${g.files} photos · until \${new Date(g.expiresAt).toLocaleDateString()} \${g.expired?'· <b style="color:#c0392b">EXPIRED</b>':''}</p><p>Link: \${location.origin}/g/\${g.slug}</p><div class="rowb"><button onclick="manage('\${g.slug}')">MANAGE / UPLOAD</button><button onclick="extendG('\${g.slug}')">+30 DAYS</button><button onclick="delG('\${g.slug}')">DELETE</button></div></div>\`;
+    h+=\`<div class="card"><h3>\${esc(g.title)}</h3><p>\${g.files} photos · until \${new Date(g.expiresAt).toLocaleDateString()} \${g.expired?'· <b style="color:#c0392b">EXPIRED</b>':''}</p><p>Link: <span class="cpy" data-copy="\${encodeURIComponent(location.origin+'/g/'+g.slug)}">\${location.origin}/g/\${g.slug}</span></p><p>Code: <span class="cpy" data-copy="\${encodeURIComponent(g.slug)}">\${g.slug}</span></p><p>Password: \${g.password?\`<span class="cpy" data-copy="\${encodeURIComponent(g.password)}">\${esc(g.password)}</span>\`:'<span style="color:#999">unknown - change it in Manage to display</span>'}</p><div class="rowb"><button onclick="manage('\${g.slug}')">MANAGE / UPLOAD</button><button onclick="extendG('\${g.slug}')">+30 DAYS</button><button onclick="delG('\${g.slug}')">DELETE</button></div></div>\`;
   }
   app.innerHTML=h||'<p class="sub">No galleries yet.</p>';
+  app.querySelectorAll('.cpy').forEach(el=>{el.onclick=()=>copyTxt(el,decodeURIComponent(el.dataset.copy))});
   document.getElementById('create').onclick=async()=>{
     const body={title:document.getElementById('nt').value,password:document.getElementById('np').value,days:parseInt(document.getElementById('nd').value)||30};
     const r=await api('/api/admin/galleries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -437,6 +439,11 @@ async function listScreen(){
   };
 }
 async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;await api('/api/admin/galleries/'+slug,{method:'DELETE'});listScreen()}
+async function copyTxt(el,txt){
+  try{await navigator.clipboard.writeText(txt)}
+  catch(e){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(_){}ta.remove()}
+  const old=el.textContent; el.textContent='Copied'; setTimeout(()=>{el.textContent=old},1200);
+}
 async function delF(slug,id){if(!confirm('Delete this photo?'))return;await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});manage(slug)}
 async function saveTitle(slug){const t=document.getElementById('et').value.trim();if(!t)return;await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});manage(slug)}
 async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
@@ -571,7 +578,7 @@ export default {
         if (p === '/api/admin/galleries' && req.method === 'GET') {
           const list = await env.GALLERIES.list({ prefix: 'gallery:' });
           const out = [];
-          for (const k of list.keys) { const g = JSON.parse(await env.GALLERIES.get(k.name)); out.push({ slug: g.slug, title: g.title, files: (g.files || []).length, expiresAt: g.expiresAt, expired: isExpired(g) }); }
+          for (const k of list.keys) { const g = JSON.parse(await env.GALLERIES.get(k.name)); out.push({ slug: g.slug, title: g.title, files: (g.files || []).length, expiresAt: g.expiresAt, expired: isExpired(g), password: g.passwordPlain || null }); }
           out.sort((a, b) => b.expiresAt - a.expiresAt);
           return json({ galleries: out });
         }
@@ -581,7 +588,7 @@ export default {
           const slug = randHex(4);
           const password = body.password && body.password.length >= 4 ? body.password : randHex(4);
           const salt = randHex(8);
-          const g = { slug, title: String(body.title).slice(0, 120), salt, passwordHash: await sha256hex(salt + ':' + password), createdAt: Date.now(), expiresAt: Date.now() + (body.days || 30) * 86400000, files: [], cover: null };
+          const g = { slug, title: String(body.title).slice(0, 120), salt, passwordPlain: password, passwordHash: await sha256hex(salt + ':' + password), createdAt: Date.now(), expiresAt: Date.now() + (body.days || 30) * 86400000, files: [], cover: null };
           await putGallery(env, g);
           return json({ ok: true, slug, password });
         }
@@ -606,7 +613,7 @@ export default {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
           const body = await req.json().catch(() => ({}));
           if (body.title) g.title = String(body.title).slice(0, 120);
-          if (body.password && String(body.password).length >= 4) { g.salt = randHex(8); g.passwordHash = await sha256hex(g.salt + ':' + body.password); }
+          if (body.password && String(body.password).length >= 4) { g.salt = randHex(8); g.passwordHash = await sha256hex(g.salt + ':' + body.password); g.passwordPlain = String(body.password); }
           await putGallery(env, g);
           return json({ ok: true });
         }
