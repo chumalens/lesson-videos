@@ -337,12 +337,26 @@ function showGallery(d){
   prevB.onclick=e=>{e.stopPropagation();goLb(idx-1)};
   nextB.onclick=e=>{e.stopPropagation();goLb(idx+1)};
   document.getElementById('lbclose').onclick=()=>lb.classList.remove('open');
-  document.getElementById('lbdl').onclick=e=>{
+  document.getElementById('lbdl').onclick=async e=>{
     e.stopPropagation();
     if(!cur)return;
-    const a=document.createElement('a');
-    a.href='/media/'+slug+'/'+cur+'/orig?dl=1';
-    document.body.appendChild(a);a.click();a.remove();
+    const f=d.files.find(x=>x.id===cur);
+    const fname=f?f.name:('photo-'+cur+'.jpg');
+    let shared=false, cancelled=false;
+    try{
+      const r=await fetch('/media/'+slug+'/'+cur+'/raw');
+      if(!r.ok)throw new Error('fetch failed');
+      const b=await r.blob();
+      const file=new File([b],fname,{type:b.type||'image/jpeg'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
+        try{await navigator.share({files:[file]});shared=true}catch(err){if(err&&err.name==='AbortError')cancelled=true}
+      }
+    }catch(err){}
+    if(!shared&&!cancelled){
+      const a=document.createElement('a');
+      a.href='/media/'+slug+'/'+cur+'/orig?dl=1';
+      document.body.appendChild(a);a.click();a.remove();
+    }
   };
   let sx=null,dx=0;
   lbview.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;dx=0;track.style.transition='none'},{passive:true});
