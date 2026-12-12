@@ -330,7 +330,9 @@ function showGallery(d){
   const prevB=document.getElementById('lbprev'), nextB=document.getElementById('lbnext');
   function W(){return lbview.clientWidth}
   function ensureOrig(i){if(i<0||i>=ids.length)return;const img=slides[i].querySelector('img');if(!img||img.dataset.orig)return;img.dataset.orig='1';const o=new Image();o.onload=function(){img.src='/media/'+slug+'/'+ids[i]+'/orig'};o.src='/media/'+slug+'/'+ids[i]+'/orig'}
-  function place(anim){track.style.transition=anim?'transform .34s cubic-bezier(.22,.8,.24,1)':'none';track.style.transform='translateX('+(-idx*W())+'px)';cur=ids[idx];prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);ensureOrig(idx);ensureOrig(idx-1);ensureOrig(idx+1)}
+  const rawCache={};
+  function prefetchRaw(i){if(i<0||i>=ids.length)return;const id=ids[i];if(rawCache[id])return;rawCache[id]=fetch('/media/'+slug+'/'+id+'/raw').then(r=>r.ok?r.blob():Promise.reject(new Error('fetch failed'))).then(b=>{const f=d.files.find(x=>x.id===id);return new File([b],f?f.name:('photo-'+id+'.jpg'),{type:b.type||'image/jpeg'})});rawCache[id].catch(()=>{delete rawCache[id]})}
+  function place(anim){track.style.transition=anim?'transform .34s cubic-bezier(.22,.8,.24,1)':'none';track.style.transform='translateX('+(-idx*W())+'px)';cur=ids[idx];prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);ensureOrig(idx);ensureOrig(idx-1);ensureOrig(idx+1);prefetchRaw(idx);prefetchRaw(idx+1);prefetchRaw(idx-1)}
   function goLb(i){idx=Math.max(0,Math.min(ids.length-1,i));place(true)}
   const lbx=document.getElementById('lbclose'), lbrow=document.getElementById('lbrow');
   document.querySelectorAll('.grid figure').forEach(fig=>{fig.onclick=()=>{idx=ids.indexOf(fig.dataset.id);lb.classList.add('open');requestAnimationFrame(()=>place(false))}});
@@ -344,10 +346,14 @@ function showGallery(d){
     const fname=f?f.name:('photo-'+cur+'.jpg');
     let shared=false, cancelled=false;
     try{
-      const r=await fetch('/media/'+slug+'/'+cur+'/raw');
-      if(!r.ok)throw new Error('fetch failed');
-      const b=await r.blob();
-      const file=new File([b],fname,{type:b.type||'image/jpeg'});
+      let file=null;
+      if(rawCache[cur]){try{file=await rawCache[cur]}catch(err){file=null}}
+      if(!file){
+        const r=await fetch('/media/'+slug+'/'+cur+'/raw');
+        if(!r.ok)throw new Error('fetch failed');
+        const b=await r.blob();
+        file=new File([b],fname,{type:b.type||'image/jpeg'});
+      }
       if(navigator.canShare&&navigator.canShare({files:[file]})){
         try{await navigator.share({files:[file]});shared=true}catch(err){if(err&&err.name==='AbortError')cancelled=true}
       }
