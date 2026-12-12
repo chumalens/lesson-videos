@@ -207,11 +207,11 @@ button.ghost{background:#fff;color:#111}
 .hero .cap{position:absolute;inset:auto 0 0 0;padding:56px 28px 26px;background:linear-gradient(transparent,rgba(0,0,0,.52));color:#fff;text-align:left}
 .hero .cap h1{font-size:clamp(26px,4.6vw,42px);font-weight:600}
 .hero .cap p{opacity:.85;font-size:13px;letter-spacing:.12em;margin-top:6px}
-.grid{columns:3;column-gap:10px;padding:26px 0 10px}
-@media(min-width:768px){.grid{columns:4;column-gap:14px}}
-@media(min-width:1200px){.grid{columns:5}}
-.grid figure{border-radius:12px;overflow:hidden;background:#f4f4f4;cursor:pointer;position:relative;break-inside:avoid;margin:0 0 10px;display:inline-block;width:100%;vertical-align:top}
-@media(min-width:768px){.grid figure{margin-bottom:14px}}
+.grid{display:flex;gap:10px;padding:26px 0 10px;align-items:flex-start}
+@media(min-width:768px){.grid{gap:14px}}
+.gcol{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:10px}
+@media(min-width:768px){.gcol{gap:14px}}
+.grid figure{border-radius:12px;overflow:hidden;background:#f4f4f4;cursor:pointer;position:relative;margin:0}
 .pdel{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(17,17,17,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2}.pdel:hover{background:#c0392b}
 .grid img{width:100%;height:auto;display:block;transition:transform .5s}
 .grid figure:hover img{transform:scale(1.03)}
@@ -309,6 +309,19 @@ async function zipStore(files){
   const end=ucat([u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(csize),u32(offset),u16(0)]);
   return new Blob(chunks.concat(central).concat([end]),{type:'application/zip'});
 }
+function gridCols(){const w=window.innerWidth;return w>=1200?5:(w>=768?4:3)}
+function distributeGrid(grid){
+  if(!grid)return;
+  const figs=Array.from(grid.querySelectorAll('figure'));
+  if(!figs.length)return;
+  const n=gridCols();
+  if(grid.dataset.cols==String(n)&&grid.querySelector('.gcol'))return;
+  grid.dataset.cols=String(n);
+  grid.innerHTML='';
+  const cols=[];
+  for(let i=0;i<n;i++){const c=document.createElement('div');c.className='gcol';grid.appendChild(c);cols.push(c)}
+  figs.forEach((f,i)=>{cols[i%n].appendChild(f)});
+}
 function showGallery(d){
   const cover=d.cover?('/media/'+slug+'/'+d.cover+'/orig'):(d.files[0]?('/media/'+slug+'/'+d.files[0].id+'/orig'):'');
   const daysLeft=Math.ceil((d.expiresAt-Date.now())/86400000);
@@ -322,6 +335,7 @@ function showGallery(d){
   h+='</section>';
   h+=\`<div class="lb" id="lb"><div class="lbtop"><button class="lbx" id="lbclose">×</button></div><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row" id="lbrow"><button id="lbdl">DOWNLOAD ORIGINAL</button></div></div>\`;
   app.innerHTML=h;
+  distributeGrid(document.querySelector('.grid'));
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
   const lb=document.getElementById('lb'), track=document.getElementById('lbtrack'), lbview=document.getElementById('lbview');
@@ -370,6 +384,8 @@ function showGallery(d){
   lbview.addEventListener('touchend',()=>{if(sx===null)return;if(Math.abs(dx)>40)goLb(idx+(dx<0?1:-1));else place(true);sx=null},{passive:true});
   document.addEventListener('keydown',e=>{if(!lb.classList.contains('open'))return;if(e.key==='ArrowRight')goLb(idx+1);if(e.key==='ArrowLeft')goLb(idx-1);if(e.key==='Escape')lb.classList.remove('open')});
   window.addEventListener('resize',()=>{if(lb.classList.contains('open'))place(false)});
+  let grszT=null;
+  window.addEventListener('resize',()=>{clearTimeout(grszT);grszT=setTimeout(()=>distributeGrid(document.querySelector('.grid')),150)});
   document.getElementById('dlall').onclick=async e=>{
     const btn=e.target; if(btn.disabled)return; btn.disabled=true;
     const total=d.files.length; const files=[]; let failed=0;
@@ -457,6 +473,19 @@ async function saveTitle(slug){const t=document.getElementById('et').value.trim(
 async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
 async function saveDate(slug){const v=document.getElementById('edate').value;if(!v)return alert('Pick a date');const ms=new Date(v+'T23:59:59').getTime();const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresAt:ms})});if(r.ok){manage(slug)}else alert('Failed')}
 async function renumber(slug){await api('/api/admin/galleries/'+slug+'/renumber',{method:'POST'});manage(slug)}
+function gridCols(){const w=window.innerWidth;return w>=1200?5:(w>=768?4:3)}
+function distributeGrid(grid){
+  if(!grid)return;
+  const figs=Array.from(grid.querySelectorAll('figure'));
+  if(!figs.length)return;
+  const n=gridCols();
+  if(grid.dataset.cols==String(n)&&grid.querySelector('.gcol'))return;
+  grid.dataset.cols=String(n);
+  grid.innerHTML='';
+  const cols=[];
+  for(let i=0;i<n;i++){const c=document.createElement('div');c.className='gcol';grid.appendChild(c);cols.push(c)}
+  figs.forEach((f,i)=>{cols[i%n].appendChild(f)});
+}
 async function manage(slug){
   const r=await api('/api/admin/galleries/'+slug); const g=await r.json();
   const _dt=new Date(g.expiresAt); const edv=_dt.getFullYear()+'-'+String(_dt.getMonth()+1).padStart(2,'0')+'-'+String(_dt.getDate()).padStart(2,'0');
@@ -468,6 +497,7 @@ async function manage(slug){
   for(const f of g.files)h+=\`<figure><img src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption style="font-size:10px;color:#8a8a8a;word-break:break-all;padding-top:4px">\${esc(f.name||'')}</figcaption></figure>\`;
   h+='</div>'; if(g.files.length)h+='<p class="note">Tip: the first photo is used as the cover.</p>';
   app.innerHTML=h;
+  distributeGrid(document.querySelector('.grid'));
   const drop=document.getElementById('drop'), fi=document.getElementById('fi');
   drop.onclick=()=>fi.click();
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
@@ -494,6 +524,8 @@ async function uploadFiles(slug,files){
   }
   manage(slug);
 }
+let agrszT=null;
+window.addEventListener('resize',()=>{clearTimeout(agrszT);agrszT=setTimeout(()=>distributeGrid(document.querySelector('.grid')),150)});
 (async()=>{const r=await fetch('/api/admin/galleries');if(r.ok)listScreen();else loginScreen()})();
 </script>`);
 }
