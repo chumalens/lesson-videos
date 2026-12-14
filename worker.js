@@ -213,6 +213,9 @@ button.ghost{background:#fff;color:#111}
 @media(min-width:768px){.gcol{gap:14px}}
 .grid figure{border-radius:12px;overflow:hidden;background:#f4f4f4;cursor:pointer;position:relative;margin:0}
 .pdel{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(17,17,17,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2}.pdel:hover{background:#c0392b}
+.grid figure.tile{cursor:grab}
+.grid figure.tile.dragging{opacity:.4}
+.grid figure.tile.dragover{outline:2px solid #111;outline-offset:2px}
 .grid img{width:100%;height:auto;display:block;transition:transform .5s}
 .grid figure:hover img{transform:scale(1.03)}
 .reveal{opacity:0;transform:translateY(16px)}
@@ -473,6 +476,16 @@ async function saveTitle(slug){const t=document.getElementById('et').value.trim(
 async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
 async function saveDate(slug){const v=document.getElementById('edate').value;if(!v)return alert('Pick a date');const ms=new Date(v+'T23:59:59').getTime();const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresAt:ms})});if(r.ok){manage(slug)}else alert('Failed')}
 async function renumber(slug){await api('/api/admin/galleries/'+slug+'/renumber',{method:'POST'});manage(slug)}
+function setupDragReorder(slug){
+  const grid=document.querySelector('.grid'); if(!grid)return;
+  let dragId=null;
+  grid.querySelectorAll('figure.tile').forEach(fig=>{
+    fig.addEventListener('dragstart',e=>{dragId=fig.dataset.fid;e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',dragId)}catch(_){} fig.classList.add('dragging')});
+    fig.addEventListener('dragend',()=>{dragId=null;grid.querySelectorAll('figure.tile').forEach(x=>x.classList.remove('dragging','dragover'))});
+    fig.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='move';grid.querySelectorAll('figure.tile').forEach(x=>x.classList.remove('dragover'));if(fig.dataset.fid!==dragId)fig.classList.add('dragover')});
+    fig.addEventListener('drop',async e=>{e.preventDefault();const targetId=fig.dataset.fid;if(!dragId||dragId===targetId)return;const r0=await api('/api/admin/galleries/'+slug);const g=await r0.json();const ids=(g.files||[]).map(f=>f.id);const from=ids.indexOf(dragId),to=ids.indexOf(targetId);if(from<0||to<0)return;const rect=fig.getBoundingClientRect();const after=(e.clientX-rect.left)>rect.width/2;ids.splice(from,1);const insertAt=ids.indexOf(targetId)+(after?1:0);ids.splice(insertAt,0,dragId);await api('/api/admin/galleries/'+slug+'/reorder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:ids})});manage(slug)});
+  });
+}
 function gridCols(){const w=window.innerWidth;return w>=1200?5:(w>=768?4:3)}
 function distributeGrid(grid){
   if(!grid)return;
@@ -494,10 +507,11 @@ async function manage(slug){
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
   h+=\`<div class="rowb" style="margin-top:10px"><button onclick="renumber('\${slug}')">RENAME ALL FILES TO TITLE + NUMBER</button></div>\`;
   h+='<div class="grid">';
-  for(const f of g.files)h+=\`<figure><img src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption style="font-size:10px;color:#8a8a8a;word-break:break-all;padding-top:4px">\${esc(f.name||'')}</figcaption></figure>\`;
-  h+='</div>'; if(g.files.length)h+='<p class="note">Tip: the first photo is used as the cover.</p>';
+  for(const f of g.files)h+=\`<figure class="tile" draggable="true" data-fid="\${f.id}"><img draggable="false" src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption style="font-size:10px;color:#8a8a8a;word-break:break-all;padding-top:4px">\${esc(f.name||'')}</figcaption></figure>\`;
+  h+='</div>'; if(g.files.length)h+='<p class="note">Tip: drag photos to reorder them. The first photo is used as the cover.</p>';
   app.innerHTML=h;
   distributeGrid(document.querySelector('.grid'));
+  setupDragReorder(slug);
   const drop=document.getElementById('drop'), fi=document.getElementById('fi');
   drop.onclick=()=>fi.click();
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
@@ -699,6 +713,18 @@ export default {
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)\/renumber$/.exec(p)) && req.method === 'POST') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
           renumberFiles(g);
+          await putGallery(env, g);
+          return json({ ok: true, files: g.files });
+        }
+        if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)\/reorder$/.exec(p)) && req.method === 'POST') {
+          const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
+          const body = await req.json().catch(() => ({}));
+          const order = Array.isArray(body.order) ? body.order.map(String) : [];
+          const byId = new Map((g.files || []).map(f => [f.id, f]));
+          if (order.length !== byId.size || order.some(id => !byId.has(id))) return json({ error: 'order mismatch' }, 400);
+          g.files = order.map(id => byId.get(id));
+          renumberFiles(g);
+          g.cover = g.files.length ? g.files[0].id : null;
           await putGallery(env, g);
           return json({ ok: true, files: g.files });
         }
