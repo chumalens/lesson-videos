@@ -215,7 +215,8 @@ button.ghost{background:#fff;color:#111}
 .pdel{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(17,17,17,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2}.pdel:hover{background:#c0392b}
 .grid figure.tile{cursor:grab}
 .grid figure.tile.dragging{opacity:.4}
-.grid figure.tile.dragover{outline:2px solid #111;outline-offset:2px}
+.grid figure.tile.dragover-before{box-shadow:-5px 0 0 #111}
+.grid figure.tile.dragover-after{box-shadow:5px 0 0 #111}
 .grid img{width:100%;height:auto;display:block;transition:transform .5s}
 .grid figure:hover img{transform:scale(1.03)}
 .reveal{opacity:0;transform:translateY(16px)}
@@ -479,12 +480,52 @@ async function renumber(slug){await api('/api/admin/galleries/'+slug+'/renumber'
 function setupDragReorder(slug){
   const grid=document.querySelector('.grid'); if(!grid)return;
   let dragId=null;
-  grid.querySelectorAll('figure.tile').forEach(fig=>{
+  const tiles=()=>Array.from(grid.querySelectorAll('figure.tile'));
+  const clearMarks=()=>tiles().forEach(x=>x.classList.remove('dragging','dragover-before','dragover-after'));
+  const mark=(fig,after)=>{tiles().forEach(x=>x.classList.remove('dragover-before','dragover-after'));if(fig&&fig.dataset.fid!==dragId)fig.classList.add(after?'dragover-after':'dragover-before')};
+  const nearestTile=e=>{
+    let best=null,bestDist=Infinity;
+    for(const fig of tiles()){
+      if(fig.dataset.fid===dragId)continue;
+      const r=fig.getBoundingClientRect();
+      const dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);
+      const d=dx*dx+dy*dy;
+      if(d<bestDist){bestDist=d;best=fig}
+    }
+    return best;
+  };
+  const doDrop=async(fig,e)=>{
+    // Capture everything synchronously: dragend fires right after drop and
+    // clears dragId, so reading it after an await loses the moving photo.
+    const movingId=dragId;
+    const targetId=fig?fig.dataset.fid:null;
+    const rect=fig?fig.getBoundingClientRect():null;
+    const after=rect?(e.clientX-rect.left)>rect.width/2:false;
+    clearMarks();
+    if(!movingId||!targetId||movingId===targetId)return;
+    try{
+      const r0=await api('/api/admin/galleries/'+slug);
+      const g=await r0.json();
+      const ids=(g.files||[]).map(f=>f.id);
+      const from=ids.indexOf(movingId),to=ids.indexOf(targetId);
+      if(from<0||to<0)return;
+      ids.splice(from,1);
+      const insertAt=ids.indexOf(targetId)+(after?1:0);
+      ids.splice(insertAt,0,movingId);
+      const r=await api('/api/admin/galleries/'+slug+'/reorder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:ids})});
+      if(!r.ok)throw new Error('reorder failed');
+      manage(slug);
+    }catch(err){alert('Could not reorder. Please try again.')}
+  };
+  tiles().forEach(fig=>{
     fig.addEventListener('dragstart',e=>{dragId=fig.dataset.fid;e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',dragId)}catch(_){} fig.classList.add('dragging')});
-    fig.addEventListener('dragend',()=>{dragId=null;grid.querySelectorAll('figure.tile').forEach(x=>x.classList.remove('dragging','dragover'))});
-    fig.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='move';grid.querySelectorAll('figure.tile').forEach(x=>x.classList.remove('dragover'));if(fig.dataset.fid!==dragId)fig.classList.add('dragover')});
-    fig.addEventListener('drop',async e=>{e.preventDefault();const targetId=fig.dataset.fid;if(!dragId||dragId===targetId)return;const r0=await api('/api/admin/galleries/'+slug);const g=await r0.json();const ids=(g.files||[]).map(f=>f.id);const from=ids.indexOf(dragId),to=ids.indexOf(targetId);if(from<0||to<0)return;const rect=fig.getBoundingClientRect();const after=(e.clientX-rect.left)>rect.width/2;ids.splice(from,1);const insertAt=ids.indexOf(targetId)+(after?1:0);ids.splice(insertAt,0,dragId);await api('/api/admin/galleries/'+slug+'/reorder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:ids})});manage(slug)});
+    fig.addEventListener('dragend',()=>{dragId=null;clearMarks()});
+    fig.addEventListener('dragover',e=>{e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='move';const r=fig.getBoundingClientRect();mark(fig,(e.clientX-r.left)>r.width/2)});
+    fig.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();doDrop(fig,e)});
   });
+  // Dropping in the gap between photos counts too: use the nearest photo.
+  grid.addEventListener('dragover',e=>{if(!dragId)return;e.preventDefault();e.dataTransfer.dropEffect='move';const fig=nearestTile(e);if(fig){const r=fig.getBoundingClientRect();mark(fig,(e.clientX-r.left)>r.width/2)}});
+  grid.addEventListener('drop',e=>{if(!dragId)return;e.preventDefault();doDrop(nearestTile(e),e)});
 }
 function gridCols(){const w=window.innerWidth;return w>=1200?5:(w>=768?4:3)}
 function distributeGrid(grid){
