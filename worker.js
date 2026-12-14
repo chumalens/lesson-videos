@@ -685,6 +685,45 @@ export default {
         const name = String(meta.name || 'invoice.pdf').replace(/["\r\n]/g, '');
         return new Response(obj.body, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${name}"`, 'Cache-Control': 'private, max-age=3600' } });
       }
+      // invoice payment registry (shared between the invoice tool and the receipt tool)
+      if (p.startsWith('/api/invoice/reg') || p === '/api/invoice/mark-paid' || p === '/api/invoice/status') {
+        const pw = req.headers.get('X-Admin-Password') || '';
+        if (!env.ADMIN_PASSWORD || pw !== env.ADMIN_PASSWORD) return json({ error: 'unauthorized' }, 401);
+        const regKey = n => 'invreg:' + String(n || '').trim().toUpperCase();
+        if (p === '/api/invoice/register' && req.method === 'POST') {
+          const body = await req.json().catch(() => ({}));
+          if (!body.number || !String(body.number).trim()) return json({ error: 'number required' }, 400);
+          const key = regKey(body.number);
+          const prev = await env.GALLERIES.get(key);
+          const prevObj = prev ? JSON.parse(prev) : {};
+          const rec = { number: String(body.number).trim(), total: body.total ?? prevObj.total ?? null, client: body.client || prevObj.client || null, status: prevObj.status || 'unpaid', paidAt: prevObj.paidAt || null, receiptNumber: prevObj.receiptNumber || null, updatedAt: Date.now() };
+          await env.GALLERIES.put(key, JSON.stringify(rec));
+          return json({ ok: true, status: rec.status });
+        }
+        if (p === '/api/invoice/mark-paid' && req.method === 'POST') {
+          const body = await req.json().catch(() => ({}));
+          if (!body.number || !String(body.number).trim()) return json({ error: 'number required' }, 400);
+          const key = regKey(body.number);
+          const prev = await env.GALLERIES.get(key);
+          if (!prev) return json({ ok: true, found: false });
+          const rec = JSON.parse(prev);
+          rec.status = 'paid';
+          rec.paidAt = body.paidAt || new Date().toISOString();
+          if (body.receiptNumber) rec.receiptNumber = String(body.receiptNumber);
+          rec.updatedAt = Date.now();
+          await env.GALLERIES.put(key, JSON.stringify(rec));
+          return json({ ok: true, found: true, status: 'paid' });
+        }
+        if (p === '/api/invoice/status' && req.method === 'GET') {
+          const number = url.searchParams.get('number') || '';
+          if (!number.trim()) return json({ error: 'number required' }, 400);
+          const prev = await env.GALLERIES.get(regKey(number));
+          if (!prev) return json({ found: false });
+          const rec = JSON.parse(prev);
+          return json({ found: true, status: rec.status, paidAt: rec.paidAt, receiptNumber: rec.receiptNumber });
+        }
+        return json({ error: 'not found' }, 404);
+      }
       if (p === '/api/invoice/upload' && req.method === 'POST') {
         const pw = req.headers.get('X-Admin-Password') || '';
         if (!env.ADMIN_PASSWORD || pw !== env.ADMIN_PASSWORD) return json({ error: 'unauthorized' }, 401);
