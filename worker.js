@@ -620,6 +620,29 @@ export default {
         return serveMedia(env, req, m[1], m[2], m[3]);
       }
 
+      // invoice share links: public read by unguessable token, upload guarded by the admin password
+      if ((m = /^\/i\/([a-f0-9]{32})(?:\.pdf)?$/.exec(p)) && req.method === 'GET') {
+        const rec = await env.GALLERIES.get('invoice:' + m[1]);
+        if (!rec) return new Response('Not found', { status: 404 });
+        const meta = JSON.parse(rec);
+        const obj = await b2Get(env, 'invoices/' + m[1] + '.pdf');
+        if (!obj) return new Response('Not found', { status: 404 });
+        const name = String(meta.name || 'invoice.pdf').replace(/["\r\n]/g, '');
+        return new Response(obj.body, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${name}"`, 'Cache-Control': 'private, max-age=3600' } });
+      }
+      if (p === '/api/invoice/upload' && req.method === 'POST') {
+        const pw = req.headers.get('X-Admin-Password') || '';
+        if (!env.ADMIN_PASSWORD || pw !== env.ADMIN_PASSWORD) return json({ error: 'unauthorized' }, 401);
+        const buf = await req.arrayBuffer();
+        if (!buf.byteLength) return json({ error: 'empty body' }, 400);
+        if (buf.byteLength > 25 * 1024 * 1024) return json({ error: 'file too large (max 25MB)' }, 413);
+        const token = randHex(16);
+        const name = String(url.searchParams.get('name') || 'invoice.pdf').slice(0, 120);
+        await b2Put(env, 'invoices/' + token + '.pdf', buf, 'application/pdf');
+        await env.GALLERIES.put('invoice:' + token, JSON.stringify({ name, createdAt: Date.now() }));
+        return json({ ok: true, url: url.origin + '/i/' + token + '.pdf' });
+      }
+
       // admin API
       if (p === '/api/admin/login' && req.method === 'POST') {
         const body = await req.json().catch(() => ({}));
