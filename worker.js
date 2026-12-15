@@ -468,13 +468,13 @@ async function listScreen(){
     else document.getElementById('cmsg').textContent=d2.error||'Error';
   };
 }
-async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;await api('/api/admin/galleries/'+slug,{method:'DELETE'});listScreen()}
+async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;try{const r=await api('/api/admin/galleries/'+slug,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}listScreen()}
 async function copyTxt(el,txt){
   try{await navigator.clipboard.writeText(txt)}
   catch(e){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(_){}ta.remove()}
   const old=el.textContent; el.textContent='Copied'; setTimeout(()=>{el.textContent=old},1200);
 }
-async function delF(slug,id){if(!confirm('Delete this photo?'))return;await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});manage(slug)}
+async function delF(slug,id){if(!confirm('Delete this photo?'))return;try{const r=await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}manage(slug)}
 async function saveTitle(slug){const t=document.getElementById('et').value.trim();if(!t)return;await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});manage(slug)}
 async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
 async function saveDate(slug){const v=document.getElementById('edate').value;if(!v)return alert('Pick a date');const ms=new Date(v+'T23:59:59').getTime();const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresAt:ms})});if(r.ok){manage(slug)}else alert('Failed')}
@@ -733,7 +733,7 @@ export default {
         }
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)$/.exec(p)) && req.method === 'DELETE') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
-          for (const f of g.files || []) { await b2Delete(env, `photos/${g.slug}/${f.id}`); await b2Delete(env, `thumbs/${g.slug}/${f.id}`); }
+          for (const f of g.files || []) { try { await b2Delete(env, `photos/${g.slug}/${f.id}`); } catch (e) {} try { await b2Delete(env, `thumbs/${g.slug}/${f.id}`); } catch (e) {} }
           await env.GALLERIES.delete('gallery:' + m[1]);
           return json({ ok: true });
         }
@@ -788,9 +788,9 @@ export default {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
           g.files = (g.files || []).filter(f => f.id !== m[2]);
           if (g.cover === m[2]) g.cover = g.files.length ? g.files[0].id : null;
-          await b2Delete(env, `photos/${m[1]}/${m[2]}`);
-          await b2Delete(env, `thumbs/${m[1]}/${m[2]}`);
           await putGallery(env, g);
+          try { await b2Delete(env, `photos/${m[1]}/${m[2]}`); } catch (e) {}
+          try { await b2Delete(env, `thumbs/${m[1]}/${m[2]}`); } catch (e) {}
           return json({ ok: true });
         }
         return json({ error: 'not found' }, 404);
