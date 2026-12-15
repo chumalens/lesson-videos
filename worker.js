@@ -435,6 +435,8 @@ function adminPage() {
 .rowb{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.rowb button{padding:8px 16px;border-radius:999px;border:1px solid #111;background:#fff;cursor:pointer;font-size:12px}
 .rowb button.dark{background:#111;color:#fff}
 input.t{width:100%;text-align:left;border-radius:10px;margin-top:8px}
+input[type=date].t{width:min(240px,100%);padding:12px 14px;border:1px solid var(--line);font-size:15px;font-family:inherit;background:#fff;color:#111;appearance:none;-webkit-appearance:none}
+input[type=date].t::-webkit-calendar-picker-indicator{opacity:.55;cursor:pointer}
 .drop{border:1.6px dashed #bbb;border-radius:14px;padding:30px;text-align:center;color:var(--sub);margin-top:12px}
 .drop.over{border-color:#111;color:#111}
 progress{width:100%;height:8px;margin-top:10px}</style>
