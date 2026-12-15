@@ -550,7 +550,7 @@ async function manage(slug){
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
   h+=\`<div class="rowb" style="margin-top:10px"><button onclick="renumber('\${slug}')">RENAME ALL FILES TO TITLE + NUMBER</button></div>\`;
   h+='<div class="grid">';
-  for(const f of g.files)h+=\`<figure class="tile" draggable="true" data-fid="\${f.id}"><img draggable="false" src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption style="font-size:10px;color:#8a8a8a;word-break:break-all;padding-top:4px">\${esc(f.name||'')}</figcaption></figure>\`;
+  for(const f of g.files)h+=\`<figure class="tile" draggable="true" data-fid="\${f.id}"><img draggable="false" src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption title="\${esc(f.name||'')}" style="font-size:10px;color:#8a8a8a;padding:4px 6px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">\${esc(f.name||'')}</figcaption></figure>\`;
   h+='</div>'; if(g.files.length)h+='<p class="note">Tip: drag photos to reorder them. The first photo is used as the cover.</p>';
   app.innerHTML=h;
   distributeGrid(document.querySelector('.grid'));
