@@ -442,6 +442,7 @@ input[type=date].t::-webkit-calendar-picker-indicator{opacity:.55;cursor:pointer
 progress{width:100%;height:8px;margin-top:10px}</style>
 <script>
 const app=document.getElementById('app');
+const pendingCreated=[],pendingDeleted=[];
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 async function api(path,opts){const r=await fetch(path,opts);if(r.status===401){loginScreen();throw new Error('auth')}return r}
 function loginScreen(){
@@ -453,9 +454,13 @@ function loginScreen(){
 }
 async function listScreen(){
   const r=await api('/api/admin/galleries'); const d=await r.json();
+  const serverSlugs=new Set(d.galleries.map(x=>x.slug));
+  for(let i=pendingCreated.length-1;i>=0;i--)if(serverSlugs.has(pendingCreated[i].slug))pendingCreated.splice(i,1);
+  const merged=d.galleries.filter(x=>!pendingDeleted.includes(x.slug));
+  for(const pg of pendingCreated)if(!pendingDeleted.includes(pg.slug))merged.unshift(pg);
   let h='<h1 class="title" style="margin:26px 0 4px">Galleries</h1>';
   h+=\`<div class="card"><h3>New gallery</h3><input class="t" id="nt" type="text" placeholder="Title (e.g. The Tanaka Family)"><input class="t" id="np" type="text" placeholder="Password (blank = auto-generate)"><input class="t" id="nd" type="text" placeholder="Days available (default 30)"><div class="rowb"><button class="dark" id="create">CREATE</button></div><p id="cmsg"></p></div>\`;
-  for(const g of d.galleries){
+  for(const g of merged){
     h+=\`<div class="card"><h3>\${esc(g.title)}</h3><p>\${g.files} photos · until \${new Date(g.expiresAt).toLocaleDateString()} \${g.expired?'· <b style="color:#c0392b">EXPIRED</b>':''}</p><p>Link: <span class="cpy" data-copy="\${encodeURIComponent(location.origin+'/g/'+g.slug)}">\${location.origin}/g/\${g.slug}</span></p><p>Code: <span class="cpy" data-copy="\${encodeURIComponent(g.slug)}">\${g.slug}</span></p><p>Password: \${g.password?\`<span class="cpy" data-copy="\${encodeURIComponent(g.password)}">\${esc(g.password)}</span>\`:'<span style="color:#999">unknown - change it in Manage to display</span>'}</p><div class="rowb"><button onclick="manage('\${g.slug}')">MANAGE / UPLOAD</button><button onclick="delG('\${g.slug}')">DELETE</button></div></div>\`;
   }
   app.innerHTML=h||'<p class="sub">No galleries yet.</p>';
@@ -464,17 +469,17 @@ async function listScreen(){
     const body={title:document.getElementById('nt').value,password:document.getElementById('np').value,days:parseInt(document.getElementById('nd').value)||30};
     const r=await api('/api/admin/galleries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const d2=await r.json();
-    if(r.ok){document.getElementById('cmsg').innerHTML='Created. Link: <b>'+location.origin+'/g/'+d2.slug+'</b> · Password: <b>'+esc(d2.password)+'</b>';setTimeout(listScreen,2600)}
+    if(r.ok){document.getElementById('cmsg').innerHTML='Created. Link: <b>'+location.origin+'/g/'+d2.slug+'</b> · Password: <b>'+esc(d2.password)+'</b>';pendingCreated.unshift({slug:d2.slug,title:body.title,files:0,expiresAt:Date.now()+body.days*86400000,expired:false,password:d2.password});listScreen()}
     else document.getElementById('cmsg').textContent=d2.error||'Error';
   };
 }
-async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;try{const r=await api('/api/admin/galleries/'+slug,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}listScreen()}
+async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;try{const r=await api('/api/admin/galleries/'+slug,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}pendingDeleted.push(slug);listScreen()}
 async function copyTxt(el,txt){
   try{await navigator.clipboard.writeText(txt)}
   catch(e){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(_){}ta.remove()}
   const old=el.textContent; el.textContent='Copied'; setTimeout(()=>{el.textContent=old},1200);
 }
-async function delF(slug,id){if(!confirm('Delete this photo?'))return;try{const r=await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}manage(slug)}
+async function delF(slug,id){if(!confirm('Delete this photo?'))return;try{const r=await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}const fig=document.querySelector('figure.tile[data-fid="'+id+'"]');if(fig)fig.remove()}
 async function saveTitle(slug){const t=document.getElementById('et').value.trim();if(!t)return;await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});manage(slug)}
 async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
 async function saveDate(slug){const v=document.getElementById('edate').value;if(!v)return alert('Pick a date');const ms=new Date(v+'T23:59:59').getTime();const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresAt:ms})});if(r.ok){manage(slug)}else alert('Failed')}
@@ -544,6 +549,18 @@ function distributeGrid(grid){
 }
 async function manage(slug){
   const r=await api('/api/admin/galleries/'+slug); const g=await r.json();
+  renderManage(slug,g);
+}
+async function manageFresh(slug,minFiles){
+  let g=null;
+  for(let i=0;i<10;i++){
+    const r=await api('/api/admin/galleries/'+slug); g=await r.json();
+    if((g.files||[]).length>=minFiles)break;
+    await new Promise(r=>setTimeout(r,2500));
+  }
+  if(g)renderManage(slug,g);
+}
+function renderManage(slug,g){
   const _dt=new Date(g.expiresAt); const edv=_dt.getFullYear()+'-'+String(_dt.getMonth()+1).padStart(2,'0')+'-'+String(_dt.getDate()).padStart(2,'0');
   let h=\`<div class="rowb" style="margin-top:22px"><button onclick="listScreen()">← ALL GALLERIES</button></div><h1 class="title" style="margin:14px 0 4px">\${esc(g.title)}</h1><p class="sub" style="text-align:left">Share link: \${location.origin}/g/\${g.slug} · Password: set by you · until \${new Date(g.expiresAt).toLocaleDateString()}</p>\`;
   h+=\`<div class=\"card\" style="margin-top:16px"><h3>Edit</h3><input class=\"t\" id="et" type="text" value="\${esc(g.title)}"><div class=\"rowb\"><button onclick="saveTitle('\${slug}')">SAVE TITLE</button></div><input class=\"t\" id="ep" type="text" placeholder="New password (min 4 characters)"><div class=\"rowb\"><button onclick="savePw('\${slug}')">CHANGE PASSWORD</button></div><label style="display:block;font-size:11px;letter-spacing:.14em;color:#8a8a8a;margin:14px 0 4px">AVAILABLE UNTIL</label><input class="t" id="edate" type="date" value="\${edv}"><div class="rowb"><button onclick="saveDate('\${slug}')">SAVE DATE</button></div><p id="emsg"></p></div>\`;
@@ -569,6 +586,7 @@ function makeThumb(file){return new Promise(res=>{
 })}
 async function uploadFiles(slug,files){
   const up=document.getElementById('up');
+  const before=document.querySelectorAll('figure.tile').length;
   for(const file of files){
     const id=Math.random().toString(36).slice(2,10);
     const row=document.createElement('div');row.innerHTML='<p class="sub" style="text-align:left">'+esc(file.name)+'</p><progress max="100" value="10"></progress>';up.appendChild(row);
@@ -579,7 +597,7 @@ async function uploadFiles(slug,files){
     if(thumb)await fetch('/api/admin/g/'+slug+'/files/'+id+'/thumb',{method:'PUT',headers:{'Content-Type':'image/jpeg'},body:thumb});
     bar.value=100;
   }
-  manage(slug);
+  manageFresh(slug,before+files.length);
 }
 let agrszT=null;
 window.addEventListener('resize',()=>{clearTimeout(agrszT);agrszT=setTimeout(()=>distributeGrid(document.querySelector('.grid')),150)});
