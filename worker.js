@@ -484,6 +484,7 @@ async function copyTxt(el,txt){
 async function delF(slug,id){if(!confirm('Delete this photo?'))return;try{const r=await api('/api/admin/g/'+slug+'/files/'+id,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}const fig=document.querySelector('figure.tile[data-fid="'+id+'"]');if(fig)fig.remove()}
 async function saveTitle(slug){const t=document.getElementById('et').value.trim();if(!t)return;await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t})});manage(slug)}
 async function savePw(slug){const p=document.getElementById('ep').value;const m=document.getElementById('emsg');if(p.length<4){m.textContent='Password needs at least 4 characters.';return}await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});document.getElementById('ep').value='';m.textContent='Password changed.'}
+async function setCover(slug,id){const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({cover:id})});if(r.ok)manage(slug);else alert('Could not set the cover. Please try again.')}
 async function saveDate(slug){const v=document.getElementById('edate').value;if(!v)return alert('Pick a date');const ms=new Date(v+'T23:59:59').getTime();const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresAt:ms})});if(r.ok){manage(slug)}else alert('Failed')}
 async function renumber(slug){await api('/api/admin/galleries/'+slug+'/renumber',{method:'POST'});manage(slug)}
 function setupDragReorder(slug){
@@ -569,8 +570,8 @@ function renderManage(slug,g){
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
   h+=\`<div class="rowb" style="margin-top:10px"><button onclick="renumber('\${slug}')">RENAME ALL FILES TO TITLE + NUMBER</button></div>\`;
   h+='<div class="grid">';
-  for(const f of g.files)h+=\`<figure class="tile" draggable="true" data-fid="\${f.id}"><img draggable="false" src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption title="\${esc(f.name||'')}" style="font-size:10px;color:#8a8a8a;padding:4px 6px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">\${esc(f.name||'')}</figcaption></figure>\`;
-  h+='</div>'; if(g.files.length)h+='<p class="note">Tip: drag photos to reorder them. The first photo is used as the cover.</p>';
+  for(const f of g.files){const isCov=((g.cover||(g.files[0]||{}).id)===f.id);const covBtn=isCov?'<span style="font-size:10px;letter-spacing:.12em;font-weight:700">★ COVER</span>':("<button style=\\"font-size:10px;letter-spacing:.12em;padding:4px 8px\\" onclick=\\"setCover('"+slug+"','"+f.id+"')\\">SET COVER</button>");h+=\`<figure class="tile" draggable="true" data-fid="\${f.id}"><img draggable="false" src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption title="\${esc(f.name||'')}" style="font-size:10px;color:#8a8a8a;padding:4px 6px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">\${esc(f.name||'')}</figcaption><div style="padding:0 6px 8px">\${covBtn}</div></figure>\`;}
+  h+='</div>'; if(g.files.length)h+='<p class="note">Tip: drag photos to reorder them. Choose the header photo with SET COVER.</p>';
   app.innerHTML=h;
   distributeGrid(document.querySelector('.grid'));
   setupDragReorder(slug);
@@ -789,6 +790,7 @@ export default {
           if (body.title) { g.title = String(body.title).slice(0, 120); renumberFiles(g); }
           if (body.expiresAt && Number.isFinite(+body.expiresAt)) g.expiresAt = +body.expiresAt;
           if (body.password && String(body.password).length >= 4) { g.salt = randHex(8); g.passwordHash = await sha256hex(g.salt + ':' + body.password); g.passwordPlain = String(body.password); }
+          if (body.cover && (g.files || []).some(f => f.id === body.cover)) g.cover = body.cover;
           await putGallery(env, g);
           return json({ ok: true });
         }
@@ -806,7 +808,7 @@ export default {
           if (order.length !== byId.size || order.some(id => !byId.has(id))) return json({ error: 'order mismatch' }, 400);
           g.files = order.map(id => byId.get(id));
           renumberFiles(g);
-          g.cover = g.files.length ? g.files[0].id : null;
+          if (!g.files.some(f => f.id === g.cover)) g.cover = g.files.length ? g.files[0].id : null;
           await putGallery(env, g);
           return json({ ok: true, files: g.files });
         }
