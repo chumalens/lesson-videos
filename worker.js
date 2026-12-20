@@ -490,7 +490,12 @@ async function loadStorage(){
     const pct=Math.min(100,Math.round(s.totalBytes/s.freeTierBytes*100));
     const left=Math.max(0,s.freeTierBytes-s.totalBytes);
     const el=document.getElementById('storagesum');
-    if(el){let t='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';if(s.readsOfficialError)t+=' · Official reads unavailable: '+s.readsOfficialError;else if(s.readsOfficial)t+=' · Official reads this month: '+Number(s.readsOfficial.month||0).toLocaleString()+' (today: '+Number(s.readsOfficial.day||0).toLocaleString()+') — free allowance is 10M reads/month';else if(s.reads)t+=' · Photo reads this month (self-counted): '+Number(s.reads.monthCount||0).toLocaleString()+' (today: '+Number(s.reads.dayCount||0).toLocaleString()+') — free allowance is 10M reads/month';el.textContent=t}
+    if(el){let t='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';
+    const rp=n=>{const p=n/100000;return (n>0&&p<0.01?'<0.01':p.toFixed(2))+'% of the 10M/month free allowance'};
+    if(s.readsOfficialError)t+='<br>Official reads unavailable: '+s.readsOfficialError;
+    else if(s.readsOfficial)t+='<br>Official reads this month: '+Number(s.readsOfficial.month||0).toLocaleString()+' (today: '+Number(s.readsOfficial.day||0).toLocaleString()+') · '+rp(Number(s.readsOfficial.month||0));
+    else if(s.reads)t+='<br>Photo reads this month (self-counted): '+Number(s.reads.monthCount||0).toLocaleString()+' (today: '+Number(s.reads.dayCount||0).toLocaleString()+') · '+rp(Number(s.reads.monthCount||0));
+    el.innerHTML=t}
     document.querySelectorAll('.gstor').forEach(e=>{e.textContent='Storage: '+fmt((s.galleries||{})[e.dataset.slug]||0)});
   }catch(e){}
 }
