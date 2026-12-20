@@ -103,6 +103,26 @@ async function r2ListObjects(env, prefix) {
   }
   return out;
 }
+// Photo-serve counter, kept as a small JSON object in R2 (stats/reads.json).
+// Approximate by design: it exists so the admin page shows reads building up
+// long before the R2 free allowance (10M Class B reads/month) is anywhere near.
+async function bumpReads(env) {
+  try {
+    const dk = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const mk = dk.slice(0, 7);
+    let st = { month: mk, monthCount: 0, day: dk, dayCount: 0 };
+    const obj = await env.PHOTOS.get('stats/reads.json');
+    if (obj) { const t = await obj.json().catch(() => null); if (t && typeof t.monthCount === 'number') st = t; }
+    if (st.month !== mk) { st.month = mk; st.monthCount = 0; }
+    if (st.day !== dk) { st.day = dk; st.dayCount = 0; }
+    st.monthCount++; st.dayCount++;
+    await env.PHOTOS.put('stats/reads.json', JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
+  } catch (e) {}
+}
+async function readStats(env) {
+  try { const obj = await env.PHOTOS.get('stats/reads.json'); if (obj) return await obj.json(); } catch (e) {}
+  return null;
+}
 function contentTypeFor(name) {
   const ext = String(name || '').split('.').pop().toLowerCase();
   if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
@@ -432,7 +452,7 @@ async function loadStorage(){
     const pct=Math.min(100,Math.round(s.totalBytes/s.freeTierBytes*100));
     const left=Math.max(0,s.freeTierBytes-s.totalBytes);
     const el=document.getElementById('storagesum');
-    if(el)el.textContent='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';
+    if(el){let t='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';if(s.reads)t+=' · Photo reads this month: '+Number(s.reads.monthCount||0).toLocaleString()+' (today: '+Number(s.reads.dayCount||0).toLocaleString()+') — free allowance is 10M reads/month';el.textContent=t}
     document.querySelectorAll('.gstor').forEach(e=>{e.textContent='Storage: '+fmt((s.galleries||{})[e.dataset.slug]||0)});
   }catch(e){}
 }
@@ -564,7 +584,7 @@ window.addEventListener('resize',()=>{clearTimeout(agrszT);agrszT=setTimeout(()=
 // ---------- media ----------
 // Authorisation happens here in the Worker (session cookie + expiry); the
 // bytes are then streamed from R2 through the Worker.
-async function serveMedia(env, req, slug, fileId, kind) {
+async function serveMedia(env, req, slug, fileId, kind, ctx) {
   const g = await getGallery(env, slug);
   if (!g) return new Response('Not found', { status: 404 });
   const sess = await readSession(env, req, 'g:' + slug);
@@ -575,6 +595,7 @@ async function serveMedia(env, req, slug, fileId, kind) {
   if (kind === 'raw') {
     const obj = await r2Get(env, `photos/${slug}/${fileId}`);
     if (!obj) return new Response('Not found', { status: 404 });
+    if (ctx) ctx.waitUntil(bumpReads(env));
     const h = { 'Content-Type': contentTypeFor(file.name), 'Cache-Control': 'private, no-store' };
     if (obj.size) h['Content-Length'] = String(obj.size);
     return new Response(obj.body, { headers: h });
@@ -583,6 +604,7 @@ async function serveMedia(env, req, slug, fileId, kind) {
   const dl = new URL(req.url).searchParams.get('dl') === '1' && kind === 'orig';
   const obj = await r2Get(env, key);
   if (!obj) return new Response('Not found', { status: 404 });
+  if (ctx) ctx.waitUntil(bumpReads(env));
   const h = { 'Content-Type': contentTypeFor(file ? file.name : key), 'Cache-Control': 'private, no-store' };
   if (obj.size) h['Content-Length'] = String(obj.size);
   if (dl && file) h['Content-Disposition'] = 'attachment; filename="' + file.name.replace(/[^\x20-\x7e]/g, '_') + '"; filename*=UTF-8\'\'' + encodeURIComponent(file.name).replace(/'/g, '%27');
@@ -620,7 +642,7 @@ async function cleanup(env) {
 // ---------- router ----------
 export default {
   async scheduled(event, env, ctx) { ctx.waitUntil(cleanup(env)); },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
     try {
@@ -677,7 +699,7 @@ export default {
         return json({ ok: true });
       }
       if ((m = /^\/media\/([a-z0-9-]+)\/([a-z0-9]+)\/(orig|thumb|raw)$/.exec(p))) {
-        return serveMedia(env, req, m[1], m[2], m[3]);
+        return serveMedia(env, req, m[1], m[2], m[3], ctx);
       }
 
       // invoice share links: public read by unguessable token, upload guarded by the admin password
@@ -748,7 +770,8 @@ export default {
             const mm = /^(?:photos|thumbs)\/([a-z0-9-]+)\//.exec(o.key);
             if (mm) per[mm[1]] = (per[mm[1]] || 0) + o.size;
           }
-          return json({ totalBytes: total, objectCount: objs.length, freeTierBytes: 10 * 1024 * 1024 * 1024, galleries: per });
+          const st = await readStats(env);
+          return json({ totalBytes: total, objectCount: objs.length, freeTierBytes: 10 * 1024 * 1024 * 1024, galleries: per, reads: st });
         }
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)\/extend$/.exec(p)) && req.method === 'POST') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
