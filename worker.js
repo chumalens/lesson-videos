@@ -139,22 +139,20 @@ async function b2Request(env, method, key, body, contentType) {
   return fetch(url, { method, headers: out, body: body || undefined });
 }
 async function b2Put(env, key, buf, contentType) {
-  const r = await b2Request(env, 'PUT', key, buf, contentType || 'application/octet-stream');
-  if (!r.ok) throw new Error('B2 PUT failed: ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  await env.PHOTOS.put(key, buf, { httpMetadata: { contentType: contentType || 'application/octet-stream' } });
 }
-async function b2Get(env, key) {
+async function b2GetReal(env, key) {
   const r = await b2Request(env, 'GET', key);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('B2 GET failed: ' + r.status);
   return { body: r.body, size: Number(r.headers.get('Content-Length') || 0), contentType: r.headers.get('Content-Type') || 'application/octet-stream' };
 }
 async function b2Delete(env, key) {
-  const r = await b2Request(env, 'DELETE', key);
-  if (!r.ok && r.status !== 404) throw new Error('B2 DELETE failed: ' + r.status);
+  await env.PHOTOS.delete(key);
 }
-// ListObjectsV2 over the bucket (optionally under a prefix), following
-// continuation tokens. Returns [{key, size}].
-async function b2ListObjects(env, prefix) {
+// ListObjectsV2 over the B2 bucket (optionally under a prefix), following
+// continuation tokens. Returns [{key, size}]. Kept for the R2 migration.
+async function b2ListReal(env, prefix) {
   const out = [];
   let token = null;
   for (let page = 0; page < 20; page++) {
@@ -187,6 +185,27 @@ async function b2ListObjects(env, prefix) {
     const tm = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
     if (!trunc || !tm) break;
     token = tm[1];
+  }
+  return out;
+}
+// Primary storage is Cloudflare R2 (binding PHOTOS). These keep the b2*
+// names/signatures so existing call sites work unchanged.
+async function b2Get(env, key) {
+  const o = await env.PHOTOS.get(key);
+  if (!o) return null;
+  return { body: o.body, size: o.size, contentType: (o.httpMetadata && o.httpMetadata.contentType) || 'application/octet-stream' };
+}
+async function b2ListObjects(env, prefix) {
+  const out = [];
+  let cursor = null;
+  for (let page = 0; page < 50; page++) {
+    const opts = { limit: 1000 };
+    if (prefix) opts.prefix = prefix;
+    if (cursor) opts.cursor = cursor;
+    const r = await env.PHOTOS.list(opts);
+    for (const o of r.objects) out.push({ key: o.key, size: o.size });
+    if (!r.truncated) break;
+    cursor = r.cursor;
   }
   return out;
 }
@@ -703,8 +722,12 @@ async function serveMedia(env, req, slug, fileId, kind) {
   }
   const key = kind === 'thumb' ? `thumbs/${slug}/${fileId}` : `photos/${slug}/${fileId}`;
   const dl = new URL(req.url).searchParams.get('dl') === '1' && kind === 'orig';
-  const target = await b2PresignedGet(env, key, 3600, dl && file ? file.name : undefined);
-  return new Response(null, { status: 302, headers: { Location: target, 'Cache-Control': 'private, no-store' } });
+  const obj = await b2Get(env, key);
+  if (!obj) return new Response('Not found', { status: 404 });
+  const h = { 'Content-Type': contentTypeFor(file ? file.name : key), 'Cache-Control': 'private, no-store' };
+  if (obj.size) h['Content-Length'] = String(obj.size);
+  if (dl && file) h['Content-Disposition'] = 'attachment; filename="' + file.name.replace(/[^\x20-\x7e]/g, '_') + '"; filename*=UTF-8\'\'' + encodeURIComponent(file.name).replace(/'/g, '%27');
+  return new Response(obj.body, { headers: h });
 }
 
 // ---------- file naming ----------
@@ -862,7 +885,7 @@ export default {
           if (!env.PHOTOS) return json({ error: 'R2 bucket is not connected yet' }, 500);
           const mbody = await req.json().catch(() => ({}));
           const prefix = String(mbody.prefix || '');
-          const objs = await b2ListObjects(env, prefix);
+          const objs = await b2ListReal(env, prefix);
           let copied = 0, skipped = 0, mbytes = 0; const merrors = [];
           for (let i = 0; i < objs.length; i += 4) {
             const batch = objs.slice(i, i + 4);
@@ -870,7 +893,7 @@ export default {
               try {
                 const head = await env.PHOTOS.head(o.key);
                 if (head && head.size === o.size) { skipped++; return; }
-                const got = await b2Get(env, o.key);
+                const got = await b2GetReal(env, o.key);
                 if (!got) { merrors.push(o.key + ': not found in Backblaze'); return; }
                 const buf = await new Response(got.body).arrayBuffer();
                 await env.PHOTOS.put(o.key, buf, { httpMetadata: { contentType: got.contentType } });
