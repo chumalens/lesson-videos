@@ -141,10 +141,12 @@ async function officialReads(env) {
       signal: ctl.signal
     });
     clearTimeout(timer);
-    const d = await r.json();
+    const d = await r.json().catch(() => null);
+    if (!r.ok) return { error: 'HTTP ' + r.status + ' ' + JSON.stringify(d).slice(0, 140) };
+    if (d && d.errors && d.errors.length) return { error: String(d.errors[0].message || d.errors[0]).slice(0, 140) };
     const rows = d && d.data && d.data.viewer && d.data.viewer.accounts && d.data.viewer.accounts[0]
       ? (d.data.viewer.accounts[0].r2OperationsAdaptiveGroups || []) : null;
-    if (!rows) return null;
+    if (!rows) return { error: 'unexpected response shape' };
     let month = 0, day = 0;
     for (const row of rows) {
       if (!CLASS_B_ACTIONS.includes(row.dimensions.actionType)) continue;
@@ -152,7 +154,7 @@ async function officialReads(env) {
       if (row.dimensions.date === today) day += row.count || 0;
     }
     return { month, day };
-  } catch (e) { return null; }
+  } catch (e) { return { error: String(e && e.message || e).slice(0, 140) }; }
 }
 async function readStats(env) {
   try { const obj = await env.PHOTOS.get('stats/reads.json'); if (obj) return await obj.json(); } catch (e) {}
@@ -487,7 +489,7 @@ async function loadStorage(){
     const pct=Math.min(100,Math.round(s.totalBytes/s.freeTierBytes*100));
     const left=Math.max(0,s.freeTierBytes-s.totalBytes);
     const el=document.getElementById('storagesum');
-    if(el){let t='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';if(s.readsOfficial)t+=' · Official reads this month: '+Number(s.readsOfficial.month||0).toLocaleString()+' (today: '+Number(s.readsOfficial.day||0).toLocaleString()+') — free allowance is 10M reads/month';else if(s.reads)t+=' · Photo reads this month (self-counted): '+Number(s.reads.monthCount||0).toLocaleString()+' (today: '+Number(s.reads.dayCount||0).toLocaleString()+') — free allowance is 10M reads/month';el.textContent=t}
+    if(el){let t='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';if(s.readsOfficialError)t+=' · Official reads unavailable: '+s.readsOfficialError;else if(s.readsOfficial)t+=' · Official reads this month: '+Number(s.readsOfficial.month||0).toLocaleString()+' (today: '+Number(s.readsOfficial.day||0).toLocaleString()+') — free allowance is 10M reads/month';else if(s.reads)t+=' · Photo reads this month (self-counted): '+Number(s.reads.monthCount||0).toLocaleString()+' (today: '+Number(s.reads.dayCount||0).toLocaleString()+') — free allowance is 10M reads/month';el.textContent=t}
     document.querySelectorAll('.gstor').forEach(e=>{e.textContent='Storage: '+fmt((s.galleries||{})[e.dataset.slug]||0)});
   }catch(e){}
 }
@@ -806,8 +808,10 @@ export default {
             if (mm) per[mm[1]] = (per[mm[1]] || 0) + o.size;
           }
           const st = await readStats(env);
-          const off = await officialReads(env);
-          return json({ totalBytes: total, objectCount: objs.length, freeTierBytes: 10 * 1024 * 1024 * 1024, galleries: per, reads: st, readsOfficial: off });
+          const offRaw = await officialReads(env);
+          const off = offRaw && !offRaw.error ? offRaw : null;
+          const offErr = offRaw && offRaw.error ? offRaw.error : null;
+          return json({ totalBytes: total, objectCount: objs.length, freeTierBytes: 10 * 1024 * 1024 * 1024, galleries: per, reads: st, readsOfficial: off, readsOfficialError: offErr });
         }
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)\/extend$/.exec(p)) && req.method === 'POST') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
