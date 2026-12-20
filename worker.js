@@ -730,7 +730,10 @@ export default {
       if ((m = /^\/g\/([a-z0-9-]+)$/.exec(p))) return new Response(galleryPage(m[1]), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       if ((m = /^\/g\/([a-z0-9-]+)\/ig$/.exec(p))) {
         const g = await getGallery(env, m[1]);
-        if (g) { g.igClicks = (g.igClicks || 0) + 1; await putGallery(env, g); }
+        if (g) {
+          const asess = await readSession(env, req, 'admin');
+          if (!asess || asess.scope !== 'admin') { g.igClicks = (g.igClicks || 0) + 1; await putGallery(env, g); }
+        }
         return Response.redirect('https://www.instagram.com/monday_canberran/', 302);
       }
       if (p === '/admin') return new Response(adminPage(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
