@@ -142,6 +142,9 @@ button.ghost{background:#fff;color:#111}
 @media(min-width:768px){.grid{gap:14px}}
 .gcol{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:10px}
 @media(min-width:768px){.gcol{gap:14px}}
+.grid.rowgrid{display:grid;grid-template-columns:repeat(3,1fr);align-items:start}
+@media(min-width:768px){.grid.rowgrid{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:1200px){.grid.rowgrid{grid-template-columns:repeat(5,1fr)}}
 .grid figure{border-radius:12px;overflow:hidden;background:#f4f4f4;cursor:pointer;position:relative;margin:0}
 .pdel{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(17,17,17,.72);color:#fff;font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2}.pdel:hover{background:#c0392b}
 .grid figure.tile{cursor:grab}
@@ -488,7 +491,7 @@ function setupDragReorder(slug){
 }
 function gridCols(){const w=window.innerWidth;return w>=1200?5:(w>=768?4:3)}
 function distributeGrid(grid){
-  if(!grid)return;
+  if(!grid||grid.classList.contains('rowgrid'))return;
   const figs=Array.from(grid.querySelectorAll('figure'));
   if(!figs.length)return;
   const n=gridCols();
@@ -518,7 +521,7 @@ function renderManage(slug,g){
   h+=\`<div class=\"card\" style="margin-top:16px"><h3>Edit</h3><input class=\"t\" id="et" type="text" value="\${esc(g.title)}"><div class=\"rowb\"><button onclick="saveTitle('\${slug}')">SAVE TITLE</button></div><input class=\"t\" id="ep" type="text" placeholder="New password (min 4 characters)"><div class=\"rowb\"><button onclick="savePw('\${slug}')">CHANGE PASSWORD</button></div><label style="display:block;font-size:11px;letter-spacing:.14em;color:#8a8a8a;margin:14px 0 4px">AVAILABLE UNTIL</label><input class="t" id="edate" type="date" value="\${edv}"><div class="rowb"><button onclick="saveDate('\${slug}')">SAVE DATE</button></div><p id="emsg"></p></div>\`;
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
   h+=\`<div class="rowb" style="margin-top:10px"><button onclick="renumber('\${slug}')">RENAME ALL FILES TO TITLE + NUMBER</button><button onclick="reverseOrder('\${slug}')">REVERSE ORDER</button></div>\`;
-  h+='<div class="grid">';
+  h+='<div class="grid rowgrid">';
   let _pos=0;for(const f of g.files){_pos++;const isCov=((g.cover||(g.files[0]||{}).id)===f.id);const covBtn=isCov?'<span style="font-size:10px;letter-spacing:.12em;font-weight:700">★ COVER</span>':("<button style=\\"font-size:10px;letter-spacing:.12em;padding:4px 8px\\" onclick=\\"setCover('"+slug+"','"+f.id+"')\\">SET COVER</button>");h+=\`<figure class="tile" draggable="true" data-fid="\${f.id}"><span style="position:absolute;top:8px;left:8px;background:rgba(17,17,17,.82);color:#fff;font-size:13px;font-weight:700;line-height:1;padding:5px 10px;border-radius:999px;z-index:2">\${_pos}</span><img draggable="false" src="/media/\${slug}/\${f.id}/thumb"><button class=\"pdel\" title=\"Delete this photo\" onclick=\"delF('\${slug}','\${f.id}')\">×</button><figcaption title="\${esc(f.name||'')}" style="font-size:10px;color:#8a8a8a;padding:4px 6px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">\${esc(f.name||'')}</figcaption><div style="padding:0 6px 8px">\${covBtn}</div></figure>\`;}
   h+='</div>'; if(g.files.length)h+='<p class="note">The number on each photo is its current display order. Tip: drag photos to reorder them. Choose the header photo with SET COVER.</p>';
   app.innerHTML=h;
