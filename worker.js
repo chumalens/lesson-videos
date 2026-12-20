@@ -131,7 +131,7 @@ async function officialReads(env) {
     const now = new Date();
     const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
     const today = now.toISOString().slice(0, 10);
-    const query = 'query{viewer{accounts(filter:{accountTag:"' + CF_ACCOUNT_ID + '"}){r2OperationsAdaptiveGroups(limit:5000,filter:{datetime_geq:"' + start + '",datetime_leq:"' + now.toISOString() + '",bucketName:"chumalens-galleries"}){count dimensions{date actionType}}}}}';
+    const query = 'query{viewer{accounts(filter:{accountTag:"' + CF_ACCOUNT_ID + '"}){r2OperationsAdaptiveGroups(limit:5000,filter:{datetime_geq:"' + start + '",datetime_leq:"' + now.toISOString() + '",bucketName:"chumalens-galleries"}){sum{requests} dimensions{date actionType}}}}}';
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 6000);
     const r = await fetch('https://api.cloudflare.com/client/v4/graphql', {
@@ -150,8 +150,9 @@ async function officialReads(env) {
     let month = 0, day = 0;
     for (const row of rows) {
       if (!CLASS_B_ACTIONS.includes(row.dimensions.actionType)) continue;
-      month += row.count || 0;
-      if (row.dimensions.date === today) day += row.count || 0;
+      const n = row.sum ? row.sum.requests || 0 : 0;
+      month += n;
+      if (row.dimensions.date === today) day += n;
     }
     return { month, day };
   } catch (e) { return { error: String(e && e.message || e).slice(0, 140) }; }
