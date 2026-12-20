@@ -504,6 +504,7 @@ async function listScreen(){
   for(const pg of pendingCreated)if(!pendingDeleted.includes(pg.slug))merged.unshift(pg);
   let h='<h1 class="title" style="margin:26px 0 4px">Galleries</h1>';
   h+='<p class="sub" id="storagesum" style="text-align:left">Storage: loading…</p>';
+  h+=\`<div class="card"><h3>Move photos to R2</h3><p>Copy every photo and invoice PDF from Backblaze to Cloudflare R2. Safe to press again: files already copied are skipped.</p><div class="rowb"><button id="migbtn">MIGRATE TO R2</button></div><p id="migmsg"></p></div>\`;
   h+=\`<div class="card"><h3>New gallery</h3><input class="t" id="nt" type="text" placeholder="Title (e.g. The Tanaka Family)"><input class="t" id="np" type="text" placeholder="Password (blank = auto-generate)"><input class="t" id="nd" type="text" placeholder="Days available (default 30)"><div class="rowb"><button class="dark" id="create">CREATE</button></div><p id="cmsg"></p></div>\`;
   for(const g of merged){
     h+=\`<div class="card"><h3>\${esc(g.title)}</h3><p>\${g.files} photos · until \${new Date(g.expiresAt).toLocaleDateString()} \${g.expired?'· <b style="color:#c0392b">EXPIRED</b>':''}</p><p>Views: \${g.views||0} · People: \${g.uniqueViews||0} · IG clicks: \${g.igClicks||0}\${g.lastViewedAt?' · Last viewed '+new Date(g.lastViewedAt).toLocaleString('en-AU',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):''}</p><p class="gstor" data-slug="\${g.slug}">Storage: …</p><p>Link: <span class="cpy" data-copy="\${encodeURIComponent(location.origin+'/g/'+g.slug)}">\${location.origin}/g/\${g.slug}</span></p><p>Code: <span class="cpy" data-copy="\${encodeURIComponent(g.slug)}">\${g.slug}</span></p><p>Password: \${g.password?\`<span class="cpy" data-copy="\${encodeURIComponent(g.password)}">\${esc(g.password)}</span>\`:'<span style="color:#999">unknown - change it in Manage to display</span>'}</p><div class="rowb"><button onclick="manage('\${g.slug}')">MANAGE / UPLOAD</button><button onclick="delG('\${g.slug}')">DELETE</button></div></div>\`;
@@ -518,6 +519,22 @@ async function listScreen(){
     if(r.ok){document.getElementById('cmsg').innerHTML='Created. Link: <b>'+location.origin+'/g/'+d2.slug+'</b> · Password: <b>'+esc(d2.password)+'</b>';pendingCreated.unshift({slug:d2.slug,title:body.title,files:0,expiresAt:Date.now()+body.days*86400000,expired:false,password:d2.password});listScreen()}
     else document.getElementById('cmsg').textContent=d2.error||'Error';
   };
+  document.getElementById('migbtn').onclick=doMigrate;
+}
+async function doMigrate(){
+  const btn=document.getElementById('migbtn'); const msg=document.getElementById('migmsg');
+  btn.disabled=true; let copied=0,skipped=0,total=0; const errs=[];
+  for(const prefix of ['photos/','thumbs/','invoices/']){
+    msg.textContent='Copying '+prefix+' …';
+    try{
+      const r=await api('/api/admin/migrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix})});
+      const d=await r.json();
+      if(!r.ok){errs.push(prefix+': '+(d.error||r.status));continue}
+      copied+=d.copied; skipped+=d.skipped; total+=d.total; (d.errors||[]).forEach(e=>errs.push(e));
+    }catch(e){if(e.message!=='auth')errs.push(prefix+': '+e.message)}
+  }
+  msg.textContent='Done. '+copied+' copied, '+skipped+' already there, of '+total+' files.'+(errs.length?' Problems: '+errs.slice(0,5).join('; '):'');
+  btn.disabled=false;
 }
 async function delG(slug){if(!confirm('Delete this gallery and all its photos?'))return;try{const r=await api('/api/admin/galleries/'+slug,{method:'DELETE'});if(!r.ok){const d=await r.json().catch(()=>({}));alert('Delete failed: '+(d.detail||d.error||r.status));return}}catch(e){if(e.message!=='auth')alert('Delete failed: '+e.message);return}pendingDeleted.push(slug);listScreen()}
 async function copyTxt(el,txt){
@@ -840,6 +857,28 @@ export default {
           for (const f of g.files || []) { try { await b2Delete(env, `photos/${g.slug}/${f.id}`); } catch (e) {} try { await b2Delete(env, `thumbs/${g.slug}/${f.id}`); } catch (e) {} }
           await env.GALLERIES.delete('gallery:' + m[1]);
           return json({ ok: true });
+        }
+        if (p === '/api/admin/migrate' && req.method === 'POST') {
+          if (!env.PHOTOS) return json({ error: 'R2 bucket is not connected yet' }, 500);
+          const mbody = await req.json().catch(() => ({}));
+          const prefix = String(mbody.prefix || '');
+          const objs = await b2ListObjects(env, prefix);
+          let copied = 0, skipped = 0, mbytes = 0; const merrors = [];
+          for (let i = 0; i < objs.length; i += 4) {
+            const batch = objs.slice(i, i + 4);
+            await Promise.all(batch.map(async (o) => {
+              try {
+                const head = await env.PHOTOS.head(o.key);
+                if (head && head.size === o.size) { skipped++; return; }
+                const got = await b2Get(env, o.key);
+                if (!got) { merrors.push(o.key + ': not found in Backblaze'); return; }
+                const buf = await new Response(got.body).arrayBuffer();
+                await env.PHOTOS.put(o.key, buf, { httpMetadata: { contentType: got.contentType } });
+                copied++; mbytes += o.size;
+              } catch (e) { merrors.push(o.key + ': ' + String((e && e.message) || e).slice(0, 120)); }
+            }));
+          }
+          return json({ ok: true, prefix, total: objs.length, copied, skipped, bytes: mbytes, errors: merrors.slice(0, 20) });
         }
         if (p === '/api/admin/storage' && req.method === 'GET') {
           const objs = await b2ListObjects(env, '');
