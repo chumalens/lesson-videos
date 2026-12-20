@@ -119,6 +119,41 @@ async function bumpReads(env) {
     await env.PHOTOS.put('stats/reads.json', JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
   } catch (e) {}
 }
+// Official R2 operation counts from Cloudflare's GraphQL Analytics API.
+// Needs the CF_API_TOKEN secret (Account Analytics: Read). Returns null when
+// the token is missing or the API fails, and the admin page then falls back
+// to the self-counted gauge above.
+const CF_ACCOUNT_ID = '443545a270d9f8b1102a2ec4476a03ef';
+const CLASS_B_ACTIONS = ['GetObject', 'HeadObject'];
+async function officialReads(env) {
+  if (!env.CF_API_TOKEN) return null;
+  try {
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const today = now.toISOString().slice(0, 10);
+    const query = 'query{viewer{accounts(filter:{accountTag:"' + CF_ACCOUNT_ID + '"}){r2OperationsAdaptiveGroups(limit:5000,filter:{datetime_geq:"' + start + '",datetime_leq:"' + now.toISOString() + '",bucketName:"chumalens-galleries"}){count dimensions{date actionType}}}}}';
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + env.CF_API_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+      signal: ctl.signal
+    });
+    clearTimeout(timer);
+    const d = await r.json();
+    const rows = d && d.data && d.data.viewer && d.data.viewer.accounts && d.data.viewer.accounts[0]
+      ? (d.data.viewer.accounts[0].r2OperationsAdaptiveGroups || []) : null;
+    if (!rows) return null;
+    let month = 0, day = 0;
+    for (const row of rows) {
+      if (!CLASS_B_ACTIONS.includes(row.dimensions.actionType)) continue;
+      month += row.count || 0;
+      if (row.dimensions.date === today) day += row.count || 0;
+    }
+    return { month, day };
+  } catch (e) { return null; }
+}
 async function readStats(env) {
   try { const obj = await env.PHOTOS.get('stats/reads.json'); if (obj) return await obj.json(); } catch (e) {}
   return null;
@@ -452,7 +487,7 @@ async function loadStorage(){
     const pct=Math.min(100,Math.round(s.totalBytes/s.freeTierBytes*100));
     const left=Math.max(0,s.freeTierBytes-s.totalBytes);
     const el=document.getElementById('storagesum');
-    if(el){let t='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';if(s.reads)t+=' · Photo reads this month: '+Number(s.reads.monthCount||0).toLocaleString()+' (today: '+Number(s.reads.dayCount||0).toLocaleString()+') — free allowance is 10M reads/month';el.textContent=t}
+    if(el){let t='Storage: '+fmt(s.totalBytes)+' used · '+fmt(left)+' left of the 10 GB free tier ('+pct+'% used)';if(s.readsOfficial)t+=' · Official reads this month: '+Number(s.readsOfficial.month||0).toLocaleString()+' (today: '+Number(s.readsOfficial.day||0).toLocaleString()+') — free allowance is 10M reads/month';else if(s.reads)t+=' · Photo reads this month (self-counted): '+Number(s.reads.monthCount||0).toLocaleString()+' (today: '+Number(s.reads.dayCount||0).toLocaleString()+') — free allowance is 10M reads/month';el.textContent=t}
     document.querySelectorAll('.gstor').forEach(e=>{e.textContent='Storage: '+fmt((s.galleries||{})[e.dataset.slug]||0)});
   }catch(e){}
 }
@@ -771,7 +806,8 @@ export default {
             if (mm) per[mm[1]] = (per[mm[1]] || 0) + o.size;
           }
           const st = await readStats(env);
-          return json({ totalBytes: total, objectCount: objs.length, freeTierBytes: 10 * 1024 * 1024 * 1024, galleries: per, reads: st });
+          const off = await officialReads(env);
+          return json({ totalBytes: total, objectCount: objs.length, freeTierBytes: 10 * 1024 * 1024 * 1024, galleries: per, reads: st, readsOfficial: off });
         }
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)\/extend$/.exec(p)) && req.method === 'POST') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
