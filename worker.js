@@ -265,6 +265,9 @@ button.ghost{background:#fff;color:#111}
 @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .toolbar{display:flex;gap:10px;justify-content:center;padding:8px 0 0;flex-wrap:wrap}
 footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12px;letter-spacing:.18em}
+.ig-link{display:inline-flex;color:#111;opacity:.7;margin-bottom:14px;transition:opacity .3s}
+.ig-link svg{width:22px;height:22px}
+.ig-link:hover{opacity:1}
 .lb{position:fixed;inset:0;background:rgba(10,10,10,.94);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:50;padding:calc(6px + env(safe-area-inset-top)) 0 calc(30px + env(safe-area-inset-bottom))}
 .lb.open{display:flex}
 .lbview{flex:1;min-height:0;width:100%;overflow:hidden}
@@ -286,7 +289,7 @@ function pageShell(body) {
 <title>Chumalens — Client Gallery</title><style>${CSS}</style></head><body>
 <header class="site"><div class="brand">Chumalens<small>GALLERY</small></div></header>
 ${body}
-<footer class="site">CHUMALENS · CANBERRA</footer></body></html>`;
+<footer class="site"><a class="ig-link" href="https://www.instagram.com/monday_canberran/" target="_blank" rel="noreferrer" aria-label="Instagram — @monday_canberran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/></svg></a><div>CHUMALENS · CANBERRA</div></footer></body></html>`;
 }
 
 // ---------- client pages ----------
