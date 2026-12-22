@@ -238,12 +238,13 @@ footer.site{padding:44px 0 30px;text-align:center;color:var(--sub);font-size:12p
 .lb .lbx{position:static;border:none;background:none;color:#fff;font-size:30px;line-height:1;opacity:.6;padding:8px 10px;cursor:pointer}
 .note{font-size:12px;color:var(--sub);margin-top:10px}
 `;
-function pageShell(body, title) {
+function pageShell(body, title, opts) {
+  opts = opts || {};
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><link rel="icon" type="image/png" href="data:image/png;base64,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"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title||'Chumalens — Client Gallery'}</title><style>${CSS}</style></head><body>
-<header class="site"><div class="brand">Chumalens<small>GALLERY</small></div></header>
+${opts.brand === false ? '' : '<header class="site"><div class="brand">Chumalens<small>GALLERY</small></div></header>'}
 ${body}
-<footer class="site"><a class="ig-link" href="https://www.instagram.com/monday_canberran/" target="_blank" rel="noreferrer" aria-label="Instagram — @monday_canberran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/></svg></a><div>CHUMALENS · Monday Canberran · CANBERRA</div></footer></body></html>`;
+${opts.footer === false ? '' : `<footer class="site"><a class="ig-link" href="https://www.instagram.com/monday_canberran/" target="_blank" rel="noreferrer" aria-label="Instagram — @monday_canberran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/></svg></a><div>CHUMALENS · Monday Canberran · CANBERRA</div></footer>`}</body></html>`;
 }
 
 // ---------- client pages ----------
@@ -255,7 +256,7 @@ function landingPage() {
   <button class="btn" onclick="location.href='/g/'+encodeURIComponent(document.getElementById('code').value.trim())">OPEN</button>
   </main>`);
 }
-function galleryPage(slug) {
+function galleryPage(slug, g) {
   return pageShell(`<main class="wrap" id="app"><div class="center"><p class="sub">Loading…</p></div></main>
 <script>
 const slug=${JSON.stringify(slug)};
@@ -422,7 +423,7 @@ function showGallery(d){
   };
 }
 load();
-</script>`);
+</script>`, null, { brand: !g || g.showBrand !== false, footer: !g || g.showFooter !== false });
 }
 
 // ---------- admin page ----------
@@ -502,6 +503,7 @@ async function loadStorage(){
   }catch(e){}
 }
 async function saveDate(slug){const v=document.getElementById('edate').value;if(!v)return alert('Pick a date');const ms=new Date(v+'T23:59:59').getTime();const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresAt:ms})});if(r.ok){manage(slug)}else alert('Failed')}
+async function saveVis(slug){const b=document.getElementById('vbrand').checked;const f=document.getElementById('vfoot').checked;const r=await api('/api/admin/galleries/'+slug,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({showBrand:b,showFooter:f})});const m=document.getElementById('emsg');if(m)m.textContent=r.ok?'Display settings saved.':'Failed to save display settings.'}
 async function renumber(slug){await api('/api/admin/galleries/'+slug+'/renumber',{method:'POST'});manage(slug)}
 async function reverseOrder(slug){if(!confirm('Reverse the order of all photos in this gallery?'))return;try{const r0=await api('/api/admin/galleries/'+slug);const g=await r0.json();const ids=(g.files||[]).map(f=>f.id).reverse();const r=await api('/api/admin/galleries/'+slug+'/reorder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:ids})});if(!r.ok)throw new Error('reorder failed');manage(slug)}catch(e){alert('Could not reverse the order. Please try again.')}}
 function setupDragReorder(slug){
@@ -583,7 +585,7 @@ async function manageFresh(slug,minFiles){
 function renderManage(slug,g){
   const _dt=new Date(g.expiresAt); const edv=_dt.getFullYear()+'-'+String(_dt.getMonth()+1).padStart(2,'0')+'-'+String(_dt.getDate()).padStart(2,'0');
   let h=\`<div class="rowb" style="margin-top:22px"><button onclick="listScreen()">← ALL GALLERIES</button></div><h1 class="title" style="margin:14px 0 4px">\${esc(g.title)}</h1><p class="sub" style="text-align:left">Share link: \${location.origin}/g/\${g.slug} · Password: set by you · until \${new Date(g.expiresAt).toLocaleDateString()} · <span class="gstor" data-slug="\${g.slug}">Storage: …</span> · IG clicks: \${g.igClicks||0}</p>\`;
-  h+=\`<div class=\"card\" style="margin-top:16px"><h3>Edit</h3><input class=\"t\" id="et" type="text" value="\${esc(g.title)}"><div class=\"rowb\"><button onclick="saveTitle('\${slug}')">SAVE TITLE</button></div><input class=\"t\" id="ep" type="text" placeholder="New password (min 4 characters)"><div class=\"rowb\"><button onclick="savePw('\${slug}')">CHANGE PASSWORD</button></div><label style="display:block;font-size:11px;letter-spacing:.14em;color:#8a8a8a;margin:14px 0 4px">AVAILABLE UNTIL</label><input class="t" id="edate" type="date" value="\${edv}"><div class="rowb"><button onclick="saveDate('\${slug}')">SAVE DATE</button></div><p id="emsg"></p></div>\`;
+  h+=\`<div class=\"card\" style="margin-top:16px"><h3>Edit</h3><input class=\"t\" id="et" type="text" value="\${esc(g.title)}"><div class=\"rowb\"><button onclick="saveTitle('\${slug}')">SAVE TITLE</button></div><input class=\"t\" id="ep" type="text" placeholder="New password (min 4 characters)"><div class=\"rowb\"><button onclick="savePw('\${slug}')">CHANGE PASSWORD</button></div><label style="display:block;font-size:11px;letter-spacing:.14em;color:#8a8a8a;margin:14px 0 4px">AVAILABLE UNTIL</label><input class="t" id="edate" type="date" value="\${edv}"><div class="rowb"><button onclick="saveDate('\${slug}')">SAVE DATE</button></div><label style="display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.1em;margin-top:16px;cursor:pointer"><input type="checkbox" id="vbrand" \${g.showBrand===false?'':'checked'} onchange="saveVis('\${slug}')"> SHOW “CHUMALENS” HEADER (TOP)</label><label style="display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.1em;margin-top:8px;cursor:pointer"><input type="checkbox" id="vfoot" \${g.showFooter===false?'':'checked'} onchange="saveVis('\${slug}')"> SHOW INSTAGRAM FOOTER (ICON + TEXT)</label><p id="emsg"></p></div>\`;
   h+=\`<div class="drop" id="drop">Drop photos here, or click to choose<input type="file" id="fi" multiple accept="image/*" style="display:none"></div><div id="up"></div>\`;
   h+=\`<div class="rowb" style="margin-top:10px"><button onclick="renumber('\${slug}')">RENAME ALL FILES TO TITLE + NUMBER</button><button onclick="reverseOrder('\${slug}')">REVERSE ORDER</button></div>\`;
   h+='<div class="grid rowgrid">';
@@ -693,7 +695,7 @@ export default {
     try {
       if (p === '/') return new Response(landingPage(), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
       let m;
-      if ((m = /^\/g\/([a-z0-9-]+)$/.exec(p))) return new Response(galleryPage(m[1]), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      if ((m = /^\/g\/([a-z0-9-]+)$/.exec(p))) { const g = await getGallery(env, m[1]); return new Response(galleryPage(m[1], g), { headers: { 'Content-Type': 'text/html; charset=utf-8' } }); }
       if ((m = /^\/g\/([a-z0-9-]+)\/ig$/.exec(p))) {
         const g = await getGallery(env, m[1]);
         if (g) {
@@ -799,7 +801,7 @@ export default {
         }
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)$/.exec(p)) && req.method === 'GET') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
-          return json({ slug: g.slug, title: g.title, expiresAt: g.expiresAt, files: g.files || [], cover: g.cover, igClicks: g.igClicks || 0 });
+          return json({ slug: g.slug, title: g.title, expiresAt: g.expiresAt, files: g.files || [], cover: g.cover, igClicks: g.igClicks || 0, showBrand: g.showBrand !== false, showFooter: g.showFooter !== false });
         }
         if ((m = /^\/api\/admin\/galleries\/([a-z0-9-]+)$/.exec(p)) && req.method === 'DELETE') {
           const g = await getGallery(env, m[1]); if (!g) return json({ error: 'not found' }, 404);
@@ -835,6 +837,8 @@ export default {
           if (body.expiresAt && Number.isFinite(+body.expiresAt)) g.expiresAt = +body.expiresAt;
           if (body.password && String(body.password).length >= 4) { g.salt = randHex(8); g.passwordHash = await sha256hex(g.salt + ':' + body.password); g.passwordPlain = String(body.password); }
           if (body.cover && (g.files || []).some(f => f.id === body.cover)) g.cover = body.cover;
+          if (typeof body.showBrand === 'boolean') g.showBrand = body.showBrand;
+          if (typeof body.showFooter === 'boolean') g.showFooter = body.showFooter;
           await putGallery(env, g);
           return json({ ok: true });
         }
