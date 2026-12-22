@@ -298,9 +298,9 @@ function lockScreen(d){
     <input type="password" id="pw" placeholder="Password" autocomplete="current-password">
     <button class="btn" id="open">OPEN GALLERY</button>
     <div class="err" id="err"></div></div>\`;
-  if(/Instagram|FBAN|FBAV/.test(navigator.userAgent)){
+  if(/Instagram|FBAN|FBAV|Line\\/|MicroMessenger|KAKAOTALK|Twitter|Snapchat|TikTok|musical_ly/.test(navigator.userAgent)){
     const n=document.createElement('p'); n.className='note'; n.style.textAlign='center';
-    n.innerHTML='You are viewing inside the Instagram app, where downloads may not work.<br>Tap the ⋯ menu at the top and choose “Open in browser” before downloading.';
+    n.innerHTML='Downloads may not work in this app’s browser.<br>Please open this page in your browser app (Safari or Chrome).';
     app.querySelector('.center').appendChild(n);
   }
   const pw=document.getElementById('pw'), err=document.getElementById('err');
@@ -357,7 +357,7 @@ function showGallery(d){
   if(cover) h+=\`<div class="hero hero-anim"><img src="\${cover}" alt=""><div class="cap"><h1>\${esc(d.title)}</h1><p>AVAILABLE UNTIL \${fmtDate(d.expiresAt)}<br>\${d.files.length} PHOTOS</p></div></div>\`;
   else h+=\`<div class="center"><h1 class="title">\${esc(d.title)}</h1></div>\`;
   h+=\`<div class="toolbar fadeup"><button class="btn ghost" id="dlall">DOWNLOAD ALL</button></div><p class="note" style="text-align:center">Downloads are the original full-resolution files.</p>\`;
-  if(/Instagram|FBAN|FBAV/.test(navigator.userAgent)) h+='<p class="note" style="text-align:center">You are viewing inside the Instagram app, where downloads may not work.<br>Tap the ⋯ menu at the top and choose “Open in browser” to download your photos.</p>';
+  if(/Instagram|FBAN|FBAV|Line\\/|MicroMessenger|KAKAOTALK|Twitter|Snapchat|TikTok|musical_ly/.test(navigator.userAgent)) h+='<p class="note" style="text-align:center">Downloads may not work in this app’s browser.<br>Please open this page in your browser app (Safari or Chrome).</p>';
   h+='<section class="grid">';
   for(const f of d.files){h+=\`<figure class="reveal" data-id="\${f.id}"><img loading="lazy" src="/media/\${slug}/\${f.id}/thumb?\${mtq}" alt="\${esc(f.name)}"></figure>\`}
   h+='</section>';
