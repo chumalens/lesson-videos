@@ -68,6 +68,23 @@ async function readSession(env, req, scopeWanted) {
 function sessionCookie(value, maxAgeSec) {
   return `cg_sess=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
+// Signed media token: issued by the info API only after a successful unlock.
+// Lets media downloads work in in-app browsers (Instagram etc.) whose
+// WebViews drop the session cookie on download requests. Read-only access
+// to one gallery's media, valid until the gallery expires.
+async function mediaToken(env, g) {
+  const exp = g.expiresAt;
+  const sig = await hmacHex(env.SESSION_SECRET, 'media:' + g.slug + '.' + exp);
+  return exp + '.' + sig;
+}
+async function validMediaToken(env, g, t) {
+  if (!t) return false;
+  const dot = t.lastIndexOf('.'); if (dot < 0) return false;
+  const exp = +t.slice(0, dot), sig = t.slice(dot + 1);
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  const expect = await hmacHex(env.SESSION_SECRET, 'media:' + g.slug + '.' + exp);
+  return timingSafeEqual(sig, expect);
+}
 
 // ---------- gallery records (KV) ----------
 async function getGallery(env, slug) {
@@ -281,6 +298,11 @@ function lockScreen(d){
     <input type="password" id="pw" placeholder="Password" autocomplete="current-password">
     <button class="btn" id="open">OPEN GALLERY</button>
     <div class="err" id="err"></div></div>\`;
+  if(/Instagram|FBAN|FBAV/.test(navigator.userAgent)){
+    const n=document.createElement('p'); n.className='note'; n.style.textAlign='center';
+    n.innerHTML='You are viewing inside the Instagram app, where downloads may not work.<br>Tap the ⋯ menu at the top and choose “Open in browser” before downloading.';
+    app.querySelector('.center').appendChild(n);
+  }
   const pw=document.getElementById('pw'), err=document.getElementById('err');
   async function go(){
     err.textContent='';
@@ -327,17 +349,19 @@ function distributeGrid(grid){
   figs.forEach((f,i)=>{cols[i%n].appendChild(f)});
 }
 function showGallery(d){
-  const cover=d.cover?('/media/'+slug+'/'+d.cover+'/orig'):(d.files[0]?('/media/'+slug+'/'+d.files[0].id+'/orig'):'');
+  const mtq=d.mt?('t='+encodeURIComponent(d.mt)):'';
+  const cover=d.cover?('/media/'+slug+'/'+d.cover+'/orig?'+mtq):(d.files[0]?('/media/'+slug+'/'+d.files[0].id+'/orig?'+mtq):'');
   const daysLeft=Math.ceil((d.expiresAt-Date.now())/86400000);
   const cd=\`<div class="cd\${daysLeft<7?' soon':''}"><b>\${daysLeft<=0?'LAST DAY':(daysLeft===1?'1 DAY LEFT':daysLeft+' DAYS LEFT')}</b><span>Please download your photos before this gallery expires</span></div>\`;
   let h=cd;
   if(cover) h+=\`<div class="hero hero-anim"><img src="\${cover}" alt=""><div class="cap"><h1>\${esc(d.title)}</h1><p>AVAILABLE UNTIL \${fmtDate(d.expiresAt)}<br>\${d.files.length} PHOTOS</p></div></div>\`;
   else h+=\`<div class="center"><h1 class="title">\${esc(d.title)}</h1></div>\`;
   h+=\`<div class="toolbar fadeup"><button class="btn ghost" id="dlall">DOWNLOAD ALL</button></div><p class="note" style="text-align:center">Downloads are the original full-resolution files.</p>\`;
+  if(/Instagram|FBAN|FBAV/.test(navigator.userAgent)) h+='<p class="note" style="text-align:center">You are viewing inside the Instagram app, where downloads may not work.<br>Tap the ⋯ menu at the top and choose “Open in browser” to download your photos.</p>';
   h+='<section class="grid">';
-  for(const f of d.files){h+=\`<figure class="reveal" data-id="\${f.id}"><img loading="lazy" src="/media/\${slug}/\${f.id}/thumb" alt="\${esc(f.name)}"></figure>\`}
+  for(const f of d.files){h+=\`<figure class="reveal" data-id="\${f.id}"><img loading="lazy" src="/media/\${slug}/\${f.id}/thumb?\${mtq}" alt="\${esc(f.name)}"></figure>\`}
   h+='</section>';
-  h+=\`<div class="lb" id="lb"><div class="lbtop"><button class="lbx" id="lbclose">×</button></div><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row" id="lbrow"><button id="lbdl">DOWNLOAD ORIGINAL</button></div></div>\`;
+  h+=\`<div class="lb" id="lb"><div class="lbtop"><button class="lbx" id="lbclose">×</button></div><button class="lbnav prev" id="lbprev">‹</button><div class="lbview" id="lbview"><div class="lbtrack" id="lbtrack">\${d.files.map(f=>\`<div class="lbslide"><img src="/media/\${slug}/\${f.id}/thumb?\${mtq}" alt=""></div>\`).join('')}</div></div><button class="lbnav next" id="lbnext">›</button><div class="row" id="lbrow"><button id="lbdl">DOWNLOAD ORIGINAL</button></div></div>\`;
   app.innerHTML=h;
   distributeGrid(document.querySelector('.grid'));
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
@@ -347,9 +371,9 @@ function showGallery(d){
   const slides=Array.from(track.children);
   const prevB=document.getElementById('lbprev'), nextB=document.getElementById('lbnext');
   function W(){return lbview.clientWidth}
-  function ensureOrig(i){if(i<0||i>=ids.length)return;const img=slides[i].querySelector('img');if(!img||img.dataset.orig)return;img.dataset.orig='1';const o=new Image();o.onload=function(){img.src='/media/'+slug+'/'+ids[i]+'/orig'};o.src='/media/'+slug+'/'+ids[i]+'/orig'}
+  function ensureOrig(i){if(i<0||i>=ids.length)return;const img=slides[i].querySelector('img');if(!img||img.dataset.orig)return;img.dataset.orig='1';const o=new Image();o.onload=function(){img.src='/media/'+slug+'/'+ids[i]+'/orig?'+mtq};o.src='/media/'+slug+'/'+ids[i]+'/orig?'+mtq}
   const rawCache={};
-  function prefetchRaw(i){if(i<0||i>=ids.length)return;const id=ids[i];if(rawCache[id])return;rawCache[id]=fetch('/media/'+slug+'/'+id+'/raw').then(r=>r.ok?r.blob():Promise.reject(new Error('fetch failed'))).then(b=>{const f=d.files.find(x=>x.id===id);return new File([b],f?f.name:('photo-'+id+'.jpg'),{type:b.type||'image/jpeg'})});rawCache[id].catch(()=>{delete rawCache[id]})}
+  function prefetchRaw(i){if(i<0||i>=ids.length)return;const id=ids[i];if(rawCache[id])return;rawCache[id]=fetch('/media/'+slug+'/'+id+'/raw?'+mtq).then(r=>r.ok?r.blob():Promise.reject(new Error('fetch failed'))).then(b=>{const f=d.files.find(x=>x.id===id);return new File([b],f?f.name:('photo-'+id+'.jpg'),{type:b.type||'image/jpeg'})});rawCache[id].catch(()=>{delete rawCache[id]})}
   function place(anim){track.style.transition=anim?'transform .34s cubic-bezier(.22,.8,.24,1)':'none';track.style.transform='translateX('+(-idx*W())+'px)';cur=ids[idx];prevB.classList.toggle('off',idx===0);nextB.classList.toggle('off',idx===ids.length-1);ensureOrig(idx);ensureOrig(idx-1);ensureOrig(idx+1);prefetchRaw(idx);prefetchRaw(idx+1);prefetchRaw(idx-1)}
   function goLb(i){idx=Math.max(0,Math.min(ids.length-1,i));place(true)}
   const lbx=document.getElementById('lbclose'), lbrow=document.getElementById('lbrow');
@@ -367,7 +391,7 @@ function showGallery(d){
       let file=null;
       if(rawCache[cur]){try{file=await rawCache[cur]}catch(err){file=null}}
       if(!file){
-        const r=await fetch('/media/'+slug+'/'+cur+'/raw');
+        const r=await fetch('/media/'+slug+'/'+cur+'/raw?'+mtq);
         if(!r.ok)throw new Error('fetch failed');
         const b=await r.blob();
         file=new File([b],fname,{type:b.type||'image/jpeg'});
@@ -378,7 +402,7 @@ function showGallery(d){
     }catch(err){}
     if(!shared&&!cancelled){
       const a=document.createElement('a');
-      a.href='/media/'+slug+'/'+cur+'/orig?dl=1';
+      a.href='/media/'+slug+'/'+cur+'/orig?dl=1&'+mtq;
       document.body.appendChild(a);a.click();a.remove();
     }
   };
@@ -396,7 +420,7 @@ function showGallery(d){
     for(let i=0;i<total;i++){
       btn.textContent='PREPARING '+(i+1)+'/'+total+'…';
       try{
-        const r=await fetch('/media/'+slug+'/'+d.files[i].id+'/raw');
+        const r=await fetch('/media/'+slug+'/'+d.files[i].id+'/raw?'+mtq);
         if(!r.ok)throw new Error('fetch failed');
         const b=await r.blob();
         files.push(new File([b],d.files[i].name,{type:b.type||'image/jpeg'}));
@@ -634,8 +658,15 @@ window.addEventListener('resize',()=>{clearTimeout(agrszT);agrszT=setTimeout(()=
 async function serveMedia(env, req, slug, fileId, kind, ctx) {
   const g = await getGallery(env, slug);
   if (!g) return new Response('Not found', { status: 404 });
-  const sess = await readSession(env, req, 'g:' + slug);
-  if (!sess) return new Response('Unauthorized', { status: 401 });
+  const url0 = new URL(req.url);
+  let sess = await readSession(env, req, 'g:' + slug);
+  if (!sess && await validMediaToken(env, g, url0.searchParams.get('t'))) sess = { scope: 'g:' + slug };
+  if (!sess) {
+    // A person following a download link in an app whose browser dropped the
+    // session cookie should land back on the gallery, not a bare error page.
+    if (req.headers.get('Sec-Fetch-Mode') === 'navigate') return Response.redirect(new URL('/g/' + slug, req.url).toString(), 302);
+    return new Response('Unauthorized', { status: 401 });
+  }
   if (isExpired(g) && sess.scope !== 'admin') return new Response('Expired', { status: 410 });
   const file = (g.files || []).find(f => f.id === fileId);
   if (kind !== 'thumb' && !file) return new Response('Not found', { status: 404 });
@@ -713,7 +744,7 @@ export default {
         const sess = await readSession(env, req, 'g:' + m[1]);
         const unlocked = !!sess && !isExpired(g);
         const out = { exists: true, title: g.title, expired: isExpired(g), unlocked, expiresAt: g.expiresAt };
-        if (unlocked) { out.files = g.files || []; out.cover = g.cover || null; }
+        if (unlocked) { out.files = g.files || []; out.cover = g.cover || null; out.mt = await mediaToken(env, g); }
         return json(out);
       }
       if ((m = /^\/api\/g\/([a-z0-9-]+)\/unlock$/.exec(p)) && req.method === 'POST') {
