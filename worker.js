@@ -277,7 +277,7 @@ function lockScreen(d){
   app.innerHTML=\`<div class="center">
     <div style="opacity:.9">${LOGO_SVG}</div>
     <h1 class="title" style="margin-top:20px">\${esc(d.title)}</h1>
-    <p class="sub">This gallery is private. Enter the password to open it.</p>
+    <p class="sub">This gallery is private.<br>Enter the password to open it.</p>
     <input type="password" id="pw" placeholder="Password" autocomplete="current-password">
     <button class="btn" id="open">OPEN GALLERY</button>
     <div class="err" id="err"></div></div>\`;
